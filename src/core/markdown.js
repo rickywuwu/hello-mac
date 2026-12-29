@@ -115,6 +115,13 @@ export async function getMarkdownDirectory({ forceChoose = false } = {}) {
     }
 
     const downloads = await getDownloadsPath();
+    if (!forceChoose && downloads) {
+      const defaultPath = `${downloads.replace(/[\\/]+$/, '')}/${MARKDOWN_DEFAULT_DIRECTORY}`;
+      await ensureDirectory(defaultPath);
+      await repo.setSetting(MARKDOWN_DIRECTORY_PATH_SETTING, defaultPath);
+      await repo.setSetting(MARKDOWN_DIRECTORY_NAME_SETTING, MARKDOWN_DEFAULT_DIRECTORY);
+      return new TauriDirectoryHandle(defaultPath);
+    }
     const selectedPath = await chooseDirectoryPath();
     if (!selectedPath) {
       const error = new Error('已取消选择导出目录');
