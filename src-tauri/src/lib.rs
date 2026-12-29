@@ -55,7 +55,8 @@ fn open_database(app: &AppHandle) -> Result<Connection, String> {
     connection
         .execute_batch(
             "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             -- 笔记数据优先保证落盘可靠性，牺牲极少量写入性能换取更强的断电保护。
+             PRAGMA synchronous = FULL;
              PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS hello_records (
                store TEXT NOT NULL,
