@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist/
+src-tauri/target/
+src-tauri/gen/
+.DS_Store
+*.local
+.screenshots/
+.trae-html-share-packages/

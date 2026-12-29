@@ -1,0 +1,383 @@
+/* ============================================================
+   Hello · 基础变量与全局样式
+   浅色：中性灰工作区 + 白色面板；深色：VS Code Dark+ 配色基线，均使用原生 CSS 变量
+   ============================================================ */
+
+:root {
+  color-scheme: light;
+
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Segoe UI', sans-serif;
+  --font-serif: 'Newsreader', 'Iowan Old Style', 'Palatino Linotype', 'Songti SC', 'STSong', Georgia, serif;
+  --font-mono: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
+
+  --ink: #1f2329;
+  --paper: #f4f5f7;
+  --paper-deep: #eef0f2;
+  --warm-gray: #e1e4e8;
+  --warm-gray-strong: #cfd4da;
+  --muted: #9299a3;
+  --muted-strong: #626a75;
+
+  --accent-amber: #e67538;
+  --accent-amber-soft: rgba(230, 117, 56, 0.1);
+  --accent-sage: #4f7a63;
+  --accent-sage-soft: rgba(79, 122, 99, 0.1);
+  --accent-slate: #5d7898;
+  --accent-slate-soft: rgba(93, 120, 152, 0.1);
+  --accent-rose: #c45f68;
+  --accent-rose-soft: rgba(196, 95, 104, 0.1);
+
+  --status-active: #3d7a4a;
+  --status-cooling: #b8892e;
+  --status-abandoned: #b35a5a;
+
+  --card-bg: #ffffff;
+  --panel-bg: #ffffff;
+  --input-bg: #ffffff;
+  --control-active-bg: #f3f5f7;
+  --hover-bg: rgba(31, 35, 41, 0.055);
+  --code-bg: #f1f3f5;
+  --shadow: rgba(31, 35, 41, 0.07);
+  --shadow-strong: rgba(31, 35, 41, 0.14);
+  --overlay: rgba(31, 35, 41, 0.34);
+  --header-bg: rgba(255, 255, 255, 0.92);
+
+  /* wangEditor 5 主题变量（浅色） */
+  --w-e-toolbar-color: #626a75;
+  --w-e-toolbar-bg-color: #ffffff;
+  --w-e-toolbar-active-color: #1f2329;
+  --w-e-toolbar-active-bg-color: #edf0f3;
+  --w-e-toolbar-disabled-color: #b4bac2;
+  --w-e-toolbar-border-color: #e1e4e8;
+  --w-e-textarea-color: #1f2329;
+  --w-e-textarea-bg-color: #ffffff;
+  --w-e-textarea-border-color: #e1e4e8;
+  --w-e-textarea-slight-border-color: #e1e4e8;
+  --w-e-textarea-slight-color: #9299a3;
+  --w-e-textarea-slight-bg-color: #f1f3f5;
+  --w-e-textarea-selected-border-color: #e67538;
+  --w-e-textarea-handler-bg-color: #e67538;
+  --w-e-modal-button-bg-color: #f1f3f5;
+  --w-e-modal-button-border-color: #e1e4e8;
+}
+
+/* 深色主题：通过统一深色原语支持多套配色，默认 Dark+（#1E1E1E / #D4D4D4）
+   可选配色：One Dark Pro、Tokyo Night、Tokyo Night Storm、Nord、Dark Islands */
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Dark+（默认深色） */
+  --p-bg: #1e1e1e;
+  --p-surface: #252526;
+  --p-input: #1b1b1c;
+  --p-border: #3c3c3c;
+  --p-border-strong: #515154;
+  --p-text: #d4d4d4;
+  --p-muted: #8c8c8c;
+  --p-muted-strong: #b4b4b4;
+  --p-active: #37373d;
+  --p-hover: rgba(255, 255, 255, 0.06);
+  --p-selection: #4d9bd6;
+
+  --ink: var(--p-text);
+  --paper: var(--p-bg);
+  --paper-deep: var(--p-surface);
+  --warm-gray: var(--p-border);
+  --warm-gray-strong: var(--p-border-strong);
+  --muted: var(--p-muted);
+  --muted-strong: var(--p-muted-strong);
+
+  --accent-amber: #e08b52;
+  --accent-amber-soft: rgba(224, 139, 82, 0.16);
+  --accent-sage: #86ab8e;
+  --accent-sage-soft: rgba(134, 171, 142, 0.16);
+  --accent-slate: #9bb0c3;
+  --accent-slate-soft: rgba(155, 176, 195, 0.16);
+  --accent-rose: #d68c8c;
+  --accent-rose-soft: rgba(214, 140, 140, 0.16);
+
+  --status-active: #7fb38c;
+  --status-cooling: #d3a24b;
+  --status-abandoned: #d68c8c;
+
+  --card-bg: var(--p-surface);
+  --panel-bg: var(--p-surface);
+  --input-bg: var(--p-input);
+  --control-active-bg: var(--p-active);
+  --hover-bg: var(--p-hover);
+  --code-bg: var(--p-input);
+  --shadow: rgba(0, 0, 0, 0.36);
+  --shadow-strong: rgba(0, 0, 0, 0.6);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --header-bg: color-mix(in srgb, var(--p-bg) 90%, transparent);
+
+  /* wangEditor 5 主题变量（深色，跟随深色色板） */
+  --w-e-toolbar-color: var(--p-muted-strong);
+  --w-e-toolbar-bg-color: var(--p-surface);
+  --w-e-toolbar-active-color: var(--p-text);
+  --w-e-toolbar-active-bg-color: var(--p-active);
+  --w-e-toolbar-disabled-color: var(--p-muted);
+  --w-e-toolbar-border-color: var(--p-border);
+  --w-e-textarea-color: var(--p-text);
+  --w-e-textarea-bg-color: var(--p-surface);
+  --w-e-textarea-border-color: var(--p-border);
+  --w-e-textarea-slight-border-color: var(--p-border-strong);
+  --w-e-textarea-slight-color: var(--p-muted-strong);
+  --w-e-textarea-slight-bg-color: var(--p-active);
+  --w-e-textarea-selected-border-color: var(--p-selection);
+  --w-e-textarea-handler-bg-color: var(--accent-amber);
+  --w-e-modal-button-bg-color: var(--p-active);
+  --w-e-modal-button-border-color: var(--p-border);
+}
+
+/* One Dark Pro：背景 #282C34，柔和蓝灰 */
+html[data-theme='dark'][data-dark-palette='one-dark-pro'] {
+  --p-bg: #282c34;
+  --p-surface: #30353f;
+  --p-input: #21252b;
+  --p-border: #3e4451;
+  --p-border-strong: #4f5666;
+  --p-text: #abb2bf;
+  --p-muted: #7f8896;
+  --p-muted-strong: #98a0ad;
+  --p-active: #3a4150;
+  --p-hover: rgba(171, 178, 191, 0.07);
+  --p-selection: #61afef;
+}
+
+/* Tokyo Night：背景 #1A1B27，蓝紫暗调 */
+html[data-theme='dark'][data-dark-palette='tokyo-night'] {
+  --p-bg: #1a1b27;
+  --p-surface: #24283b;
+  --p-input: #15161f;
+  --p-border: #3b4261;
+  --p-border-strong: #4a5278;
+  --p-text: #c0caf5;
+  --p-muted: #787c99;
+  --p-muted-strong: #949cbe;
+  --p-active: #2f354f;
+  --p-hover: rgba(192, 202, 245, 0.07);
+  --p-selection: #7aa2f7;
+}
+
+/* Tokyo Night Storm：背景 #16161E */
+html[data-theme='dark'][data-dark-palette='tokyo-night-storm'] {
+  --p-bg: #16161e;
+  --p-surface: #1f2335;
+  --p-input: #12131a;
+  --p-border: #333a55;
+  --p-border-strong: #434b6b;
+  --p-text: #c0caf5;
+  --p-muted: #6e7390;
+  --p-muted-strong: #8a91b0;
+  --p-active: #292e45;
+  --p-hover: rgba(192, 202, 245, 0.07);
+  --p-selection: #7aa2f7;
+}
+
+/* Nord：背景 #2E3440，日间蓝灰 */
+html[data-theme='dark'][data-dark-palette='nord'] {
+  --p-bg: #2e3440;
+  --p-surface: #3b4252;
+  --p-input: #272c36;
+  --p-border: #434c5e;
+  --p-border-strong: #4c566a;
+  --p-text: #eceff4;
+  --p-muted: #8c96a8;
+  --p-muted-strong: #b6c0d0;
+  --p-active: #434c5e;
+  --p-hover: rgba(236, 239, 244, 0.07);
+  --p-selection: #88c0d0;
+}
+
+/* Dark Islands：背景 #131217，极深黑紫 */
+html[data-theme='dark'][data-dark-palette='dark-islands'] {
+  --p-bg: #131217;
+  --p-surface: #1b1a21;
+  --p-input: #0f0e13;
+  --p-border: #2c2a35;
+  --p-border-strong: #3a3745;
+  --p-text: #e4e2ea;
+  --p-muted: #8b8798;
+  --p-muted-strong: #aba7b8;
+  --p-active: #272530;
+  --p-hover: rgba(228, 226, 234, 0.06);
+  --p-selection: #9b8cff;
+}
+
+/* JS 尚未应用主题前的系统深色兜底，避免空白页闪白 */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) body {
+    background: #1e1e1e;
+    color: #d4d4d4;
+  }
+}
+
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  min-height: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* 细腻纸张肌理 */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none;
+  opacity: 0.35;
+  z-index: 0;
+}
+
+html[data-theme='dark'] body::before {
+  opacity: 0.55;
+}
+
+#app {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: var(--accent-amber);
+}
+
+svg {
+  display: block;
+}
+
+::selection {
+  background: var(--accent-amber-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+/* 统一滚动条（深浅主题自适应） */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--warm-gray-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--warm-gray-strong);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+/* 通用文字输入控件 */
+input[type='text'],
+input[type='date'],
+input[type='search'],
+select {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--input-bg);
+  border: 1px solid var(--warm-gray);
+  border-radius: 8px;
+  padding: 8px 11px;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.2s ease;
+}
+
+input[type='text']:focus,
+input[type='date']:focus,
+input[type='search']:focus,
+select:focus {
+  border-color: var(--accent-amber);
+  box-shadow: 0 0 0 3px var(--accent-amber-soft);
+}
+
+input::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes checkPop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Hello 艺术图标">
+  <!-- 琥珀色圆角底 -->
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="#c8713a"/>
+  <rect x="10.5" y="10.5" width="107" height="107" rx="24" fill="none" stroke="#fff3e2" stroke-opacity="0.22" stroke-width="1.5"/>
+  <!-- 暖阳点缀 -->
+  <circle cx="93" cy="36" r="14" fill="#f7e3c6" fill-opacity="0.95"/>
+  <circle cx="83" cy="27" r="3" fill="#f7e3c6" fill-opacity="0.65"/>
+  <!-- 手写 H 的墨色投影 -->
+  <g transform="translate(2.6 3.4)" fill="none" stroke="#7c3a1b" stroke-opacity="0.36" stroke-width="12" stroke-linecap="round">
+    <path d="M38 30 C36 51 36 78 39 99"/>
+    <path d="M89 29 C91 50 91 78 88 99"/>
+    <path d="M37 63 C54 58 72 68 90 62"/>
+  </g>
+  <!-- 手写 H 主体 -->
+  <g fill="none" stroke="#fff8ec" stroke-width="11.5" stroke-linecap="round">
+    <path d="M38 30 C36 51 36 78 39 99"/>
+    <path d="M89 29 C91 50 91 78 88 99"/>
+    <path d="M37 63 C54 58 72 68 90 62"/>
+  </g>
+  <!-- 微笑弧线，呼应 Hello 问候 -->
+  <path d="M49 109 C59 115 69 115 79 109" fill="none" stroke="#fff8ec" stroke-opacity="0.88" stroke-width="4.5" stroke-linecap="round"/>
+</svg>
