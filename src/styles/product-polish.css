@@ -667,3 +667,301 @@ input.note-title-input::placeholder {
     justify-content: flex-start;
   }
 }
+
+/* 编辑器优先布局：参考飞书文档，把页面的纵向和横向空间留给正文。 */
+.app-header-inner {
+  max-width: none;
+  height: 58px;
+  padding-inline: 24px;
+  gap: 24px;
+}
+
+.app-main {
+  max-width: none;
+  padding: 18px 24px 24px;
+}
+
+.notes-view .page-head {
+  min-height: 38px;
+  margin-bottom: 14px;
+  align-items: center;
+}
+
+.notes-view .page-title {
+  font-size: 26px;
+  letter-spacing: -0.6px;
+  margin-bottom: 0;
+}
+
+.notes-view .page-subtitle {
+  display: none;
+}
+
+.notes-view .page-head .btn {
+  min-height: 34px;
+  padding: 7px 13px;
+  font-size: 13px;
+}
+
+.notes-layout {
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 18px;
+  height: calc(100vh - 150px);
+  min-height: 560px;
+}
+
+.notes-sidebar {
+  padding: 14px 12px;
+  gap: 12px;
+  border-radius: 13px;
+}
+
+.search-box {
+  min-height: 40px;
+  padding-inline: 11px;
+}
+
+.search-box input {
+  font-size: 13px;
+}
+
+.notes-dirs {
+  max-height: 156px;
+  gap: 5px;
+  padding-bottom: 10px;
+}
+
+.directory-item {
+  padding: 7px 8px;
+  font-size: 13px;
+}
+
+.note-card {
+  padding: 10px 10px;
+  border-radius: 9px;
+}
+
+.note-card-title {
+  font-size: 13.5px;
+}
+
+.note-card-snippet {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.note-editor-pane {
+  border-radius: 14px;
+}
+
+.note-editor {
+  gap: 12px;
+  padding: 26px 38px 20px;
+}
+
+input.note-title-input {
+  font-size: 32px;
+  line-height: 1.18;
+  letter-spacing: -0.8px;
+}
+
+.note-meta-row {
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+
+.note-meta-field {
+  gap: 4px;
+  font-size: 10.5px;
+}
+
+.note-meta-field input,
+.note-meta-field select {
+  height: 36px;
+  padding: 7px 10px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+
+.note-meta-field select,
+.note-meta-field input {
+  width: 150px;
+}
+
+.note-meta-tags {
+  min-width: 220px;
+}
+
+.note-meta-right {
+  gap: 5px;
+}
+
+.note-meta-right .save-status {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.note-meta-right .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.editor-shell {
+  border-radius: 11px;
+}
+
+.editor-body .w-e-text-container [data-slate-editor] {
+  max-width: 1100px;
+  padding: 24px 42px 64px !important;
+  font-size: 16px;
+  line-height: 1.85;
+}
+
+/* 查找栏变成一行工作工具，避免挤压正文。 */
+.note-find-replace {
+  grid-template-columns: minmax(180px, 260px) minmax(180px, 260px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+.find-replace-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.find-replace-field span {
+  width: 28px;
+  color: var(--muted-strong);
+}
+
+.find-replace-field input {
+  height: 34px;
+  padding: 6px 9px;
+  border-radius: 8px;
+}
+
+.find-replace-actions {
+  gap: 4px;
+  min-height: 34px;
+}
+
+.find-replace-actions .btn {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.find-replace-status {
+  min-width: 70px;
+  font-size: 11.5px;
+}
+
+@media (max-width: 1180px) {
+  .notes-layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .note-editor {
+    padding-inline: 28px;
+  }
+
+  .note-meta-tags {
+    min-width: 160px;
+  }
+
+  .note-meta-field select,
+  .note-meta-field input {
+    width: 132px;
+  }
+
+  .note-find-replace {
+    grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-header-inner {
+    height: 54px;
+    padding-inline: 18px;
+  }
+
+  .app-main {
+    padding: 16px 18px 22px;
+  }
+
+  .notes-layout {
+    grid-template-columns: 200px minmax(0, 1fr);
+    height: calc(100vh - 136px);
+    min-height: 520px;
+  }
+
+  .note-editor {
+    padding-inline: 22px;
+  }
+
+  input.note-title-input {
+    font-size: 29px;
+  }
+
+  .note-meta-row {
+    flex-wrap: wrap;
+  }
+
+  .note-meta-right {
+    margin-left: auto;
+  }
+
+  .note-find-replace {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .find-replace-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 760px) {
+  .notes-view .page-head {
+    margin-bottom: 12px;
+  }
+
+  .notes-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 0;
+  }
+
+  .notes-sidebar {
+    max-height: 260px;
+  }
+
+  .note-editor-pane {
+    min-height: 680px;
+  }
+
+  .note-editor {
+    padding: 22px 16px 16px;
+  }
+
+  .editor-body .w-e-text-container [data-slate-editor] {
+    padding-inline: 22px !important;
+  }
+
+  .note-find-replace {
+    grid-template-columns: 1fr;
+  }
+
+  .find-replace-actions {
+    grid-column: auto;
+    flex-wrap: wrap;
+  }
+}
