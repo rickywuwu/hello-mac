@@ -1054,9 +1054,15 @@ export function createNotesView() {
       return;
     }
     if (target.id === 'noteFindInput') {
-      findState = { query: '', currentIndex: -1, matchCount: 0 };
-      if (target.value) findNextMatch(1);
-      else resetFindState();
+      const keyword = String(target.value || '');
+      if (!keyword) {
+        resetFindState();
+        return;
+      }
+      // 输入过程中只更新计数，不抢回编辑器焦点；按 Enter/上下按钮时才选中正文匹配。
+      const matchCount = findOccurrences(getEditableText(), keyword).length;
+      findState = { query: keyword, currentIndex: -1, matchCount };
+      updateFindStatus(matchCount ? `共 ${matchCount} 处` : '未找到');
       return;
     }
     if (!currentNote) return;
