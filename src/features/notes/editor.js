@@ -230,7 +230,7 @@ export async function createRichEditor({ toolbarEl, editorEl, html = '', placeho
     },
     MENU_CONF: {
       uploadImage: {
-        // 优先把图片存为 IndexedDB Blob，仅把临时 object URL 插入编辑器；
+        // 优先把图片存为 SQLite BLOB，仅把临时 object URL 插入编辑器；
         // 未提供 uploadImage 回调时退回 base64，兼容独立使用编辑器封装的场景。
         async customUpload(file, insertFn) {
           if (typeof uploadImage === 'function') {

@@ -231,7 +231,7 @@ async function boot() {
     console.warn('[hello] 迁移稍后阅读数据失败:', error);
   }
 
-  // 迁移笔记存储 v2：补齐摘要/纯文本索引，并将历史 Base64 图片转为 Blob
+  // 迁移笔记存储：补齐摘要/纯文本索引，并将历史 Base64 图片转为 SQLite BLOB
   try {
     const noteMigrated = await repo.migrateNoteStorage();
     if (noteMigrated) console.info('[hello] 已完成笔记存储 v2 迁移');

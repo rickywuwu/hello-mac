@@ -1,6 +1,6 @@
 /**
  * 数据访问层（Repository）
- * 页面只通过这里读写数据，后续若替换存储实现只需改这一层
+ * 页面只通过这里读写数据，SQLite 细节由 src/data/db.js 隔离。
  */
 
 import {
@@ -134,7 +134,7 @@ function buildNoteIndexRecord(note) {
 
 let noteMigrationPromise = null;
 
-/** 执行 v1 → v2 迁移：补齐摘要/纯文本索引，并将历史内联 Base64 图片转换为 Blob */
+/** 执行笔记存储迁移：补齐摘要/纯文本索引，并将历史内联 Base64 图片转换为 BLOB */
 async function migrateNoteStorageInternal() {
   const noteRecords = await getAll('notes');
   const indexRecords = await getAll('noteIndex');

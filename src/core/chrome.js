@@ -138,7 +138,7 @@ export async function requestPersistentStorage() {
   try {
     if (navigator.storage?.persist) return await navigator.storage.persist();
   } catch {
-    // 浏览器拒绝或不支持时继续使用 IndexedDB
+    // 浏览器拒绝或不支持时继续使用本地数据库
   }
   return false;
 }

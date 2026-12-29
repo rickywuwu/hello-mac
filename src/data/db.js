@@ -1,237 +1,202 @@
 /**
- * IndexedDB 底层驱动
- * 数据库：hello-workbench，version 2
- * 仅负责对象仓库的读写与事务，业务语义放在 repository.js
+ * Hello macOS SQLite 数据访问层。
+ *
+ * 页面仍使用原有 repository 接口，实际数据由 Tauri Rust 层写入
+ * ~/Library/Application Support/com.rickywuwu.hello/hello.sqlite3。
+ * 这样 UI 不关心数据库实现，备份/恢复和未来迁移仍集中在 repository 层。
  */
 
-const DB_NAME = 'hello-workbench';
-const DB_VERSION = 2;
+import { invoke } from '@tauri-apps/api/core';
 
-/** 所有对象仓库及其主键配置 */
-export const STORE_SCHEMA = {
-  logs: 'date',
-  notes: 'id',
-  noteIndex: 'id',
-  noteImages: 'id',
-  todos: 'id',
-  deferred: 'id',
-  settings: 'key',
-};
+const LEGACY_DB_NAME = 'hello-workbench';
+const DATA_STORES = ['logs', 'notes', 'noteIndex', 'noteImages', 'todos', 'deferred', 'settings'];
 
-export const STORE_NAMES = Object.keys(STORE_SCHEMA);
+let readyPromise = null;
 
-let connectionPromise = null;
-
-/**
- * 打开数据库连接（单例）
- * @returns {Promise<IDBDatabase>}
- */
-function openConnection() {
-  if (connectionPromise) return connectionPromise;
-  connectionPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      for (const [name, keyPath] of Object.entries(STORE_SCHEMA)) {
-        if (!db.objectStoreNames.contains(name)) {
-          const store = db.createObjectStore(name, { keyPath });
-          // 按笔记 ID 查询/清理图片资源
-          if (name === 'noteImages') {
-            store.createIndex('noteId', 'noteId', { unique: false });
-          }
-        }
-      }
-    };
-
-    request.onsuccess = () => {
-      const db = request.result;
-      db.onversionchange = () => {
-        db.close();
-        connectionPromise = null;
-      };
-      resolve(db);
-    };
-
-    request.onerror = () => {
-      connectionPromise = null;
-      reject(request.error || new Error('无法打开本地数据库'));
-    };
-  });
-  return connectionPromise;
+export function isSqliteRuntime() {
+  return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
 }
 
-/**
- * 将 IDBRequest 包装为 Promise
- * @param {IDBRequest} request 请求对象
- * @returns {Promise<unknown>}
- */
+function assertSqliteRuntime() {
+  if (!isSqliteRuntime()) {
+    throw new Error('Hello macOS 必须通过 Tauri 应用运行，SQLite 数据库不可在普通网页中使用');
+  }
+}
+
+async function call(command, args = {}) {
+  assertSqliteRuntime();
+  return invoke(command, args);
+}
+
 function requestToPromise(request) {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error || new Error('读取旧版 IndexedDB 失败'));
   });
 }
 
-/**
- * 读取单条记录
- * @param {string} store 仓库名称
- * @param {IDBValidKey} key 主键
- * @returns {Promise<unknown>}
- */
+async function blobToBase64(blob) {
+  if (!(blob instanceof Blob)) return '';
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(index, Math.min(index + chunkSize, bytes.length)));
+  }
+  return btoa(binary);
+}
+
+function base64ToBlob(value, mime = 'application/octet-stream') {
+  const binary = atob(value || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: mime });
+}
+
+async function serializeRecord(store, value) {
+  if (store !== 'noteImages') return value;
+  const { blob, ...rest } = value || {};
+  const blobBase64 = rest.blobBase64 || (blob instanceof Blob ? await blobToBase64(blob) : '');
+  return { ...rest, blobBase64 };
+}
+
+function deserializeRecord(store, value) {
+  if (store !== 'noteImages' || !value) return value;
+  const { blobBase64, ...rest } = value;
+  return { ...rest, blob: base64ToBlob(blobBase64, value.mime) };
+}
+
+async function serializeStoreMap(storeMap) {
+  const result = {};
+  for (const [store, values] of Object.entries(storeMap || {})) {
+    result[store] = await Promise.all((values || []).map((value) => serializeRecord(store, value)));
+  }
+  return result;
+}
+
+async function readLegacyIndexedDb() {
+  if (typeof indexedDB === 'undefined') return {};
+
+  return new Promise((resolve) => {
+    const request = indexedDB.open(LEGACY_DB_NAME);
+    request.onerror = () => resolve({});
+    request.onblocked = () => resolve({});
+    request.onsuccess = async () => {
+      const database = request.result;
+      const stores = DATA_STORES.filter((store) => database.objectStoreNames.contains(store));
+      try {
+        const records = {};
+        for (const store of stores) {
+          const values = await requestToPromise(database.transaction(store, 'readonly').objectStore(store).getAll());
+          records[store] = Array.isArray(values) ? values : [];
+        }
+        database.close();
+        resolve(records);
+      } catch {
+        database.close();
+        resolve({});
+      }
+    };
+  });
+}
+
+function hasLegacyData(records) {
+  return Object.values(records || {}).some((values) => Array.isArray(values) && values.length > 0);
+}
+
+async function ensureReady() {
+  if (!readyPromise) {
+    readyPromise = (async () => {
+      const state = await call('db_prepare');
+      if (state.legacyMigrationDone) return;
+
+      const legacy = await readLegacyIndexedDb();
+      if (!state.hasRecords && hasLegacyData(legacy)) {
+        await call('db_replace_stores', { stores: await serializeStoreMap(legacy) });
+      }
+      await call('db_set_meta', { key: 'legacy-idb-migrated', value: 'true' });
+    })().catch((error) => {
+      readyPromise = null;
+      throw error;
+    });
+  }
+  return readyPromise;
+}
+
+/** 读取单条记录。 */
 export async function getItem(store, key) {
-  const db = await openConnection();
-  const request = db.transaction(store, 'readonly').objectStore(store).get(key);
-  return requestToPromise(request);
+  await ensureReady();
+  const value = await call('db_get', { store, key });
+  return deserializeRecord(store, value);
 }
 
-/**
- * 读取整个仓库
- * @param {string} store 仓库名称
- * @returns {Promise<Array<object>>}
- */
+/** 读取整个数据仓库。 */
 export async function getAll(store) {
-  const db = await openConnection();
-  const request = db.transaction(store, 'readonly').objectStore(store).getAll();
-  const result = await requestToPromise(request);
-  return Array.isArray(result) ? result : [];
+  await ensureReady();
+  const values = await call('db_get_all', { store });
+  return Array.isArray(values) ? values.map((value) => deserializeRecord(store, value)) : [];
 }
 
-/**
- * 写入单条记录
- * @param {string} store 仓库名称
- * @param {object} value 记录
- * @returns {Promise<object>}
- */
+/** 写入单条记录。 */
 export async function putItem(store, value) {
-  const db = await openConnection();
-  const transaction = db.transaction(store, 'readwrite');
-  transaction.objectStore(store).put(value);
-  await transactionDone(transaction);
+  await ensureReady();
+  await call('db_put', { store, value: await serializeRecord(store, value) });
   return value;
 }
 
-/**
- * 删除单条记录
- * @param {string} store 仓库名称
- * @param {IDBValidKey} key 主键
- * @returns {Promise<void>}
- */
+/** 删除单条记录。 */
 export async function deleteItem(store, key) {
-  const db = await openConnection();
-  const transaction = db.transaction(store, 'readwrite');
-  transaction.objectStore(store).delete(key);
-  await transactionDone(transaction);
+  await ensureReady();
+  await call('db_delete', { store, key });
 }
 
-/**
- * 清空单个仓库
- * @param {string} store 仓库名称
- * @returns {Promise<void>}
- */
-export async function clearStore(store) {
-  const db = await openConnection();
-  const transaction = db.transaction(store, 'readwrite');
-  transaction.objectStore(store).clear();
-  await transactionDone(transaction);
-}
-
-/**
- * 批量写入同一仓库（单事务）
- * @param {string} store 仓库名称
- * @param {Array<object>} items 记录列表
- * @returns {Promise<void>}
- */
+/** 批量写入同一仓库。 */
 export async function putMany(store, items) {
   if (!items || items.length === 0) return;
-  const db = await openConnection();
-  const transaction = db.transaction(store, 'readwrite');
-  const objectStore = transaction.objectStore(store);
-  for (const item of items) objectStore.put(item);
-  await transactionDone(transaction);
+  await ensureReady();
+  await call('db_put_many', {
+    store,
+    values: await Promise.all(items.map((item) => serializeRecord(store, item))),
+  });
 }
 
-/**
- * 读取索引匹配的全部记录
- * @param {string} store 仓库名称
- * @param {string} indexName 索引名称
- * @param {IDBValidKey} key 索引键
- * @returns {Promise<Array<object>>}
- */
+/** 读取索引匹配的记录；目前用于按 noteId 查询图片。 */
 export async function getAllByIndex(store, indexName, key) {
-  const db = await openConnection();
-  const request = db.transaction(store, 'readonly').objectStore(store).index(indexName).getAll(key);
-  const result = await requestToPromise(request);
-  return Array.isArray(result) ? result : [];
+  await ensureReady();
+  const values = await call('db_get_all_by_index', { store, indexName, key });
+  return Array.isArray(values) ? values.map((value) => deserializeRecord(store, value)) : [];
 }
 
-/**
- * 在单个事务中写入多个仓库的多条记录（用于笔记与索引同步写入）
- * @param {Array<{ store: string, value: object }>} entries 写入条目
- * @returns {Promise<void>}
- */
+/** 在单事务中写入多个仓库的多条记录。 */
 export async function putEntries(entries) {
   if (!entries || entries.length === 0) return;
-  const storeNames = [...new Set(entries.map((entry) => entry.store))];
-  const db = await openConnection();
-  const transaction = db.transaction(storeNames, 'readwrite');
-  for (const entry of entries) transaction.objectStore(entry.store).put(entry.value);
-  await transactionDone(transaction);
+  await ensureReady();
+  await call('db_put_entries', {
+    entries: await Promise.all(
+      entries.map(async (entry) => ({
+        ...entry,
+        value: await serializeRecord(entry.store, entry.value),
+      })),
+    ),
+  });
 }
 
-/**
- * 在单个事务中删除多个仓库的多条记录
- * @param {Array<{ store: string, key: IDBValidKey }>} entries 删除条目
- * @returns {Promise<void>}
- */
+/** 在单事务中删除多个仓库的多条记录。 */
 export async function deleteEntries(entries) {
   if (!entries || entries.length === 0) return;
-  const storeNames = [...new Set(entries.map((entry) => entry.store))];
-  const db = await openConnection();
-  const transaction = db.transaction(storeNames, 'readwrite');
-  for (const entry of entries) transaction.objectStore(entry.store).delete(entry.key);
-  await transactionDone(transaction);
+  await ensureReady();
+  await call('db_delete_entries', { entries });
 }
 
-/**
- * 在单个事务中清空并重写多个仓库（用于备份恢复）
- * @param {Record<string, Array<object>>} storeMap 仓库名称到记录列表的映射
- * @returns {Promise<void>}
- */
+/** 在单事务中清空并重写多个仓库，用于备份恢复和旧数据迁移。 */
 export async function replaceStores(storeMap) {
-  const names = Object.keys(storeMap);
-  const db = await openConnection();
-  const transaction = db.transaction(names, 'readwrite');
-  for (const name of names) {
-    const objectStore = transaction.objectStore(name);
-    objectStore.clear();
-    for (const item of storeMap[name] || []) objectStore.put(item);
-  }
-  await transactionDone(transaction);
+  await ensureReady();
+  await call('db_replace_stores', { stores: await serializeStoreMap(storeMap) });
 }
 
-/**
- * 在单个事务中清空多个仓库
- * @param {string[]} storeNames 仓库名称列表
- * @returns {Promise<void>}
- */
+/** 在单事务中清空多个仓库。 */
 export async function clearStores(storeNames) {
   if (!storeNames || storeNames.length === 0) return;
-  const db = await openConnection();
-  const transaction = db.transaction(storeNames, 'readwrite');
-  for (const name of storeNames) transaction.objectStore(name).clear();
-  await transactionDone(transaction);
-}
-
-/**
- * 等待事务完成
- * @param {IDBTransaction} transaction 事务
- * @returns {Promise<void>}
- */
-function transactionDone(transaction) {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error || new Error('数据库事务失败'));
-    transaction.onabort = () => reject(transaction.error || new Error('数据库事务已中止'));
-  });
+  await ensureReady();
+  await call('db_clear_stores', { stores: storeNames });
 }

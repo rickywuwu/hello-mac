@@ -77,7 +77,7 @@ export async function openSettingsModal(ctx) {
 
       <section class="settings-section">
         <h4>数据备份</h4>
-        <p class="settings-hint">所有数据仅保存在本机 IndexedDB 中。JSON 可用于完整恢复，Markdown 便于阅读和长期归档。</p>
+        <p class="settings-hint">所有数据仅保存在本机 SQLite 文件中。JSON 可用于完整恢复，Markdown 便于阅读和长期归档。</p>
         <div class="backup-actions">
           <button class="btn ghost btn-sm" id="btnExport" type="button">${ICONS.archive}<span>导出备份</span></button>
           <button class="btn ghost btn-sm" id="btnExportMarkdown" type="button">${ICONS.archive}<span>导出 Markdown</span></button>
@@ -89,7 +89,7 @@ export async function openSettingsModal(ctx) {
           <span class="settings-hint" id="markdownDirectoryName">默认目录：~/Downloads/${MARKDOWN_DEFAULT_DIRECTORY}</span>
           <button class="link-btn" id="btnChooseMarkdownDirectory" type="button">选择 / 更换目录</button>
         </div>
-        <div class="settings-hint">默认导出到 ~/Downloads/hello_backup，也可以选择团队共享的本地目录。</div>
+        <div class="settings-hint">数据库默认位于 ~/Library/Application Support/com.rickywuwu.hello/hello.sqlite3；备份默认导出到 ~/Downloads/hello_backup，也可以选择团队共享的本地目录。</div>
         <div class="data-counts" id="dataCounts">当前数据：日志 ${counts.logs} 篇 · 笔记 ${counts.notes} 条 · 图片 ${counts.noteImages || 0} 张 · 待办 ${counts.todos} 项 · 稍后阅读 ${counts.deferred} 条</div>
       </section>
 

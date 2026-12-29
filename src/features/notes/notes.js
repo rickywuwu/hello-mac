@@ -230,7 +230,7 @@ export function createNotesView() {
   }
 
   /**
-   * 上传图片回调：Blob 存入 IndexedDB，编辑器内使用临时 object URL
+   * 上传图片回调：Blob 存入 SQLite BLOB，编辑器内使用临时 object URL
    * @param {File} file 图片文件
    */
   async function handleImageUpload(file) {
