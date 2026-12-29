@@ -589,3 +589,81 @@ input.note-title-input::placeholder {
     border-radius: 14px;
   }
 }
+
+/* 当前笔记查找/替换：保持轻量，不占用编辑器正文空间。 */
+.note-find-replace {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warm-gray) 82%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--paper-deep) 74%, var(--card-bg));
+}
+
+.note-find-replace[hidden] {
+  display: none;
+}
+
+.find-replace-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted-strong);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.find-replace-field input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--input-bg);
+}
+
+.find-replace-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.find-replace-actions .btn {
+  padding-inline: 10px;
+}
+
+.find-replace-status {
+  min-width: 76px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 980px) {
+  .note-find-replace {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .find-replace-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .note-find-replace {
+    grid-template-columns: 1fr;
+  }
+
+  .find-replace-actions {
+    grid-column: auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}

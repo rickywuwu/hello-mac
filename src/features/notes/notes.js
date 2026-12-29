@@ -17,6 +17,7 @@ import {
   pruneNoteSelections,
 } from './note-selection.js';
 import { createRichEditor } from './editor.js';
+import { findOccurrences, replaceTextInHtml } from './find-replace.js';
 
 const FOLDER_ICON = `<svg class="dir-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><path d="M2 5.5A1.5 1.5 0 0 1 3.5 4h4l1.7 1.8h7.3A1.5 1.5 0 0 1 18 7.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 const IMAGE_ICON = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="m21 15-4.5-4.5L6 20"/></svg>`;
@@ -52,6 +53,7 @@ export function createNotesView() {
   let restoringSelection = false;
   /** 点击插入图片按钮时暂存的编辑器选区，选完文件后据此还原插入位置 */
   let pendingImageSelection = null;
+  let findState = { query: '', currentIndex: -1, matchCount: 0 };
 
   const saveDebounced = debounce(() => {
     void persistCurrentNote();
@@ -118,6 +120,147 @@ export function createNotesView() {
   /** 获取当前富文本可编辑根节点 */
   function getEditableElement() {
     return refs.editorBody?.querySelector('[data-slate-editor]') || null;
+  }
+
+  /** 获取当前笔记正文的纯文本。查找只针对正文，不会搜索标题、标签或左侧列表。 */
+  function getEditableText() {
+    return getEditableElement()?.textContent || '';
+  }
+
+  function resetFindState() {
+    findState = { query: '', currentIndex: -1, matchCount: 0 };
+    if (refs.noteFindStatus) refs.noteFindStatus.textContent = '';
+  }
+
+  function updateFindStatus(text = '') {
+    if (refs.noteFindStatus) refs.noteFindStatus.textContent = text;
+  }
+
+  function openFindReplace({ focusReplace = false } = {}) {
+    if (!currentNote || !refs.noteFindReplace) return;
+    refs.noteFindReplace.hidden = false;
+    refs.noteFindInput?.focus();
+    if (focusReplace) refs.noteReplaceInput?.focus();
+  }
+
+  function closeFindReplace() {
+    if (!refs.noteFindReplace) return;
+    refs.noteFindReplace.hidden = true;
+    resetFindState();
+  }
+
+  /** 根据纯文本偏移选中一处匹配，避免依赖浏览器 window.find。 */
+  function selectFindMatch(index) {
+    const editable = getEditableElement();
+    const matches = findOccurrences(getEditableText(), refs.noteFindInput?.value || '');
+    if (!editable || !matches.length) {
+      findState = { query: refs.noteFindInput?.value || '', currentIndex: -1, matchCount: 0 };
+      updateFindStatus(refs.noteFindInput?.value ? '未找到' : '');
+      return false;
+    }
+    const normalizedIndex = (index + matches.length) % matches.length;
+    const match = matches[normalizedIndex];
+    const start = getPointFromTextOffset(editable, match.start);
+    const end = getPointFromTextOffset(editable, match.end);
+    if (!start || !end) return false;
+    try {
+      editable.focus({ preventScroll: true });
+      const selection = window.getSelection();
+      selection.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+      findState = {
+        query: refs.noteFindInput?.value || '',
+        currentIndex: normalizedIndex,
+        matchCount: matches.length,
+      };
+      updateFindStatus(`第 ${normalizedIndex + 1} / ${matches.length} 处`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function findNextMatch(direction = 1) {
+    const keyword = String(refs.noteFindInput?.value || '');
+    if (!keyword) {
+      resetFindState();
+      return;
+    }
+    const matches = findOccurrences(getEditableText(), keyword);
+    if (!matches.length) {
+      findState = { query: keyword, currentIndex: -1, matchCount: 0 };
+      updateFindStatus('未找到');
+      return;
+    }
+    const sameQuery = findState.query === keyword && findState.matchCount === matches.length;
+    const start = sameQuery ? findState.currentIndex + direction : direction > 0 ? 0 : matches.length - 1;
+    selectFindMatch(start);
+  }
+
+  function replaceCurrentMatch() {
+    const editable = getEditableElement();
+    const keyword = String(refs.noteFindInput?.value || '');
+    const replacement = String(refs.noteReplaceInput?.value || '');
+    const selection = window.getSelection();
+    if (!editable || !selection?.rangeCount || !keyword || !editable.contains(selection.anchorNode) || !editable.contains(selection.focusNode)) {
+      updateFindStatus('请先查找一处内容');
+      return;
+    }
+    const selectedText = selection.toString();
+    if (selectedText.toLocaleLowerCase() !== keyword.toLocaleLowerCase()) {
+      updateFindStatus('请先查找一处内容');
+      return;
+    }
+    editable.focus({ preventScroll: true });
+    let replaced = false;
+    try {
+      replaced = document.execCommand('insertText', false, replacement);
+    } catch {
+      replaced = false;
+    }
+    if (!replaced && richHandle?.editor) {
+      try {
+        // WebKit 某些版本不返回 execCommand 结果，wangEditor 的 API 是安全兜底。
+        richHandle.editor.deleteFragment();
+        richHandle.editor.insertText(replacement);
+        replaced = true;
+      } catch {
+        replaced = false;
+      }
+    }
+    if (!replaced) {
+      updateFindStatus('替换失败，请重试');
+      return;
+    }
+    setSaveStatus('正在输入…', 'typing');
+    saveDebounced();
+    window.setTimeout(() => findNextMatch(1), 0);
+  }
+
+  function replaceAllMatches() {
+    if (!richHandle?.editor) return;
+    const keyword = String(refs.noteFindInput?.value || '');
+    if (!keyword) {
+      updateFindStatus('请输入查找内容');
+      return;
+    }
+    const replacement = String(refs.noteReplaceInput?.value || '');
+    const result = replaceTextInHtml(richHandle.editor.getHtml(), keyword, replacement);
+    if (!result.count) {
+      updateFindStatus('未找到');
+      return;
+    }
+    suppressEditorChange = true;
+    try {
+      richHandle.editor.setHtml(result.html || '<p><br></p>');
+    } finally {
+      window.setTimeout(() => {
+        suppressEditorChange = false;
+      }, 0);
+    }
+    setSaveStatus('正在输入…', 'typing');
+    saveDebounced();
+    findState = { query: keyword, currentIndex: -1, matchCount: 0 };
+    updateFindStatus(`已替换 ${result.count} 处`);
   }
 
   /**
@@ -616,6 +759,7 @@ export function createNotesView() {
 
     releaseNoteImageUrls();
     pendingImageSelection = null;
+    closeFindReplace();
     activeEditorHtml = await hydrateNoteContent(full.content || '');
     if (!rootEl) {
       releaseNoteImageUrls();
@@ -678,6 +822,7 @@ export function createNotesView() {
       markLastNoteId(currentNote.id);
       activeEditorHtml = '';
       pendingImageSelection = null;
+      resetFindState();
       releaseNoteImageUrls();
       query = '';
       if (refs.noteSearch) refs.noteSearch.value = '';
@@ -859,6 +1004,30 @@ export function createNotesView() {
       }
       return;
     }
+    if (action === 'find-replace') {
+      openFindReplace();
+      return;
+    }
+    if (action === 'close-find') {
+      closeFindReplace();
+      return;
+    }
+    if (action === 'find-prev') {
+      findNextMatch(-1);
+      return;
+    }
+    if (action === 'find-next') {
+      findNextMatch(1);
+      return;
+    }
+    if (action === 'replace-one') {
+      replaceCurrentMatch();
+      return;
+    }
+    if (action === 'replace-all') {
+      replaceAllMatches();
+      return;
+    }
     if (action === 'new-directory') {
       openDirectoryCreate();
       return;
@@ -882,6 +1051,12 @@ export function createNotesView() {
     if (target.id === 'noteSearch') {
       query = target.value;
       void refreshSearchResults();
+      return;
+    }
+    if (target.id === 'noteFindInput') {
+      findState = { query: '', currentIndex: -1, matchCount: 0 };
+      if (target.value) findNextMatch(1);
+      else resetFindState();
       return;
     }
     if (!currentNote) return;
@@ -911,8 +1086,34 @@ export function createNotesView() {
     }
   }
 
-  /** 键盘事件：新建目录输入框 Enter 确认 / Esc 取消 */
+  /** 键盘事件：查找/替换快捷键、新建目录输入框 Enter 确认 / Esc 取消 */
   function handleKeydown(event) {
+    const commandKey = event.metaKey || event.ctrlKey;
+    if (commandKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      openFindReplace();
+      return;
+    }
+    if (commandKey && event.key.toLowerCase() === 'h') {
+      event.preventDefault();
+      openFindReplace({ focusReplace: true });
+      return;
+    }
+    if (event.key === 'Escape' && !refs.noteFindReplace?.hidden) {
+      event.preventDefault();
+      closeFindReplace();
+      return;
+    }
+    if (event.target.id === 'noteFindInput' && event.key === 'Enter') {
+      event.preventDefault();
+      findNextMatch(event.shiftKey ? -1 : 1);
+      return;
+    }
+    if (event.target.id === 'noteReplaceInput' && event.key === 'Enter') {
+      event.preventDefault();
+      replaceCurrentMatch();
+      return;
+    }
     if (event.target.id !== 'directoryNameInput') return;
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -989,8 +1190,27 @@ export function createNotesView() {
               </label>
               <div class="note-meta-right">
                 <span class="save-status" id="noteSaveStatus" data-state="saved"></span>
+                <button class="icon-btn" type="button" data-action="find-replace" title="查找与替换（⌘F / ⌘H）" aria-label="查找与替换">${ICONS.search}</button>
                 <button class="icon-btn" type="button" data-action="insert-image" title="插入图片" aria-label="插入图片">${IMAGE_ICON}</button>
                 <button class="icon-btn icon-btn-danger" type="button" data-action="delete-note" title="删除笔记" aria-label="删除笔记">${ICONS.trash}</button>
+              </div>
+            </div>
+            <div class="note-find-replace" id="noteFindReplace" hidden>
+              <label class="find-replace-field">
+                <span>查找</span>
+                <input id="noteFindInput" type="search" placeholder="查找正文…" autocomplete="off" aria-label="查找正文">
+              </label>
+              <label class="find-replace-field">
+                <span>替换</span>
+                <input id="noteReplaceInput" type="text" placeholder="替换为…" autocomplete="off" aria-label="替换为">
+              </label>
+              <div class="find-replace-actions">
+                <button class="btn ghost btn-sm" type="button" data-action="find-prev" title="上一个（Shift+Enter）">上一个</button>
+                <button class="btn ghost btn-sm" type="button" data-action="find-next" title="下一个（Enter）">下一个</button>
+                <button class="btn ghost btn-sm" type="button" data-action="replace-one">替换</button>
+                <button class="btn ghost btn-sm" type="button" data-action="replace-all">全部替换</button>
+                <span class="find-replace-status" id="noteFindStatus" aria-live="polite"></span>
+                <button class="icon-btn icon-btn-sm" type="button" data-action="close-find" title="关闭查找" aria-label="关闭查找">×</button>
               </div>
             </div>
             <input id="noteImageInput" type="file" accept="image/*" hidden>
@@ -1015,6 +1235,10 @@ export function createNotesView() {
       noteTags: rootEl.querySelector('#noteTags'),
       noteImageInput: rootEl.querySelector('#noteImageInput'),
       noteSaveStatus: rootEl.querySelector('#noteSaveStatus'),
+      noteFindReplace: rootEl.querySelector('#noteFindReplace'),
+      noteFindInput: rootEl.querySelector('#noteFindInput'),
+      noteReplaceInput: rootEl.querySelector('#noteReplaceInput'),
+      noteFindStatus: rootEl.querySelector('#noteFindStatus'),
       editorShell: rootEl.querySelector('.editor-shell'),
       editorToolbar: rootEl.querySelector('#noteEditorToolbar'),
       editorBody: rootEl.querySelector('#noteEditorBody'),
@@ -1046,6 +1270,7 @@ export function createNotesView() {
       editorToken += 1;
       activeEditorHtml = '';
       pendingImageSelection = null;
+      findState = { query: '', currentIndex: -1, matchCount: 0 };
       cancelScheduledSelectionPersist();
       releaseNoteImageUrls();
 
