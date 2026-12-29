@@ -7,7 +7,7 @@ import { escapeHtml, debounce } from '../../core/utils.js';
 import { ICONS, showToast } from '../../core/dom.js';
 import { relativeTime, formatTime } from '../../core/date.js';
 import { confirmDialog } from '../../core/modal.js';
-import { getNoteSnippet, parseTags, formatTags, filterNotes, getDisplayTitle } from './note-utils.js';
+import { getNoteSnippet, parseTags, availableTags, filterNotes, getDisplayTitle } from './note-utils.js';
 import { extractNoteAssetIds, replaceNoteAssetRefs, NOTE_ASSET_PREFIX } from '../../core/note-content.js';
 import {
   saveNoteSelection,
@@ -33,6 +33,7 @@ export function createNotesView() {
   let notes = [];
   /** 目录名称列表（持久化在 settings.noteDirectories） */
   let directories = [];
+  let tagOptions = [];
   /** 当前打开的完整笔记（含正文，按需读取） */
   let currentNote = null;
   let query = '';
@@ -55,9 +56,7 @@ export function createNotesView() {
   let pendingImageSelection = null;
   let findState = { query: '', currentIndex: -1, matchCount: 0 };
 
-  const saveDebounced = debounce(() => {
-    void persistCurrentNote();
-  }, 700);
+  const saveDebounced = debounce(persistCurrentNote, 700);
 
   /** 更新保存状态展示 */
   function setSaveStatus(text, state = 'saved') {
@@ -475,11 +474,46 @@ export function createNotesView() {
     const current = String(currentNote?.category || '').trim();
     const names = [...directories];
     if (current && !names.includes(current)) names.unshift(current);
-    refs.noteCategory.innerHTML = [
-      `<option value="">未分类</option>`,
-      ...names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`),
-    ].join('');
-    refs.noteCategory.value = current;
+    const button = refs.noteCategory;
+    button.value = current;
+    button.textContent = current || '未分类';
+    button.title = button.textContent;
+    if (!refs.categoryList.hidden) return;
+    refs.categoryList.innerHTML = ['', ...names].map((name, i) =>
+      `<div role="option" id="dir-option-${i}" data-action="choose-category" data-value="${escapeHtml(name)}"
+        aria-selected="${name === current}">${escapeHtml(name || '未分类')}</div>`
+    ).join('');
+  }
+
+  function closeCategory() {
+    refs.categoryList.hidden = true;
+    refs.noteCategory.setAttribute('aria-expanded', 'false');
+    refs.noteCategory.removeAttribute('aria-activedescendant');
+  }
+
+  function highlightCategory(option) {
+    refs.categoryList.querySelector('.active')?.classList.remove('active');
+    option.classList.add('active');
+    refs.noteCategory.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openCategory() {
+    renderDirectoryOptions();
+    refs.categoryList.hidden = false;
+    refs.noteCategory.focus();
+    refs.noteCategory.setAttribute('aria-expanded', 'true');
+    highlightCategory(refs.categoryList.querySelector('[aria-selected="true"]'));
+  }
+
+  function chooseCategory(option) {
+    closeCategory();
+    refs.noteCategory.focus();
+    if (!currentNote || refs.noteCategory.value === option.dataset.value) return;
+    refs.noteCategory.value = option.dataset.value;
+    refs.noteCategory.dispatchEvent(new Event('change', { bubbles: true }));
+    renderDirectoryOptions();
+    saveDebounced.flush();
   }
 
   /** 获取当前要展示的笔记摘要列表 */
@@ -563,12 +597,24 @@ export function createNotesView() {
     if (refs.noteEditorWrap) refs.noteEditorWrap.hidden = true;
   }
 
+  function renderTags() {
+    if (!currentNote) return;
+    const active = new Set(currentNote.tags.map(tag => tag.toLowerCase()));
+    const options = parseTags([...tagOptions, ...currentNote.tags], Infinity);
+    refs.noteTags.innerHTML = options.map(tag =>
+      `<button type="button" class="tag-choice" data-action="toggle-tag" data-tag="${escapeHtml(tag)}"
+        aria-pressed="${active.has(tag.toLowerCase())}">${escapeHtml(tag)}</button>`
+    ).join('') || '<button type="button" class="tag-choice" data-action="manage-tags">＋ 设置标签</button>';
+  }
+
   /** 将笔记字段填充到表单 */
   function populateNoteFields(note) {
+    closeCategory();
     if (refs.noteTitle) refs.noteTitle.value = note.title || '';
     renderDirectoryOptions();
     if (refs.noteCategory) refs.noteCategory.value = String(note.category || '').trim();
-    if (refs.noteTags) refs.noteTags.value = formatTags(note.tags);
+    currentNote.tags = parseTags(note.tags, Infinity);
+    renderTags();
     if (note.updatedAt) setSaveStatus(`已保存 ${formatTime(note.updatedAt)}`, 'saved');
     else setSaveStatus('自动保存', 'saved');
   }
@@ -681,7 +727,7 @@ export function createNotesView() {
       ...currentNote,
       title: refs.noteTitle?.value ?? currentNote.title,
       category: String(refs.noteCategory?.value ?? currentNote.category ?? '').trim(),
-      tags: parseTags(refs.noteTags?.value ?? currentNote.tags ?? []),
+      tags: [...currentNote.tags],
       content,
     };
     setSaveStatus('正在保存…', 'saving');
@@ -707,7 +753,7 @@ export function createNotesView() {
       else notes.unshift(summary);
       if (!rootEl) return true;
       if (currentNote?.id === id) {
-        currentNote = { ...currentNote, ...saved };
+        currentNote = { ...currentNote, ...saved, tags: currentNote.tags };
         setSaveStatus(`已保存 ${formatTime(saved.updatedAt)}`, 'saved');
       }
       renderDirectoryList();
@@ -973,6 +1019,32 @@ export function createNotesView() {
     if (!actionEl || !rootEl?.contains(actionEl)) return;
     const action = actionEl.dataset.action;
 
+    if (action === 'manage-tags') {
+      document.getElementById('settingsBtn')?.click();
+      return;
+    }
+    if (action === 'toggle-tag' && currentNote) {
+      const tag = actionEl.dataset.tag;
+      const selected = actionEl.getAttribute('aria-pressed') === 'true';
+      currentNote.tags = selected
+        ? currentNote.tags.filter(item => item.toLowerCase() !== tag.toLowerCase())
+        : [...currentNote.tags, tag];
+      actionEl.setAttribute('aria-pressed', String(!selected));
+      setSaveStatus('正在输入…', 'typing');
+      saveDebounced();
+      return;
+    }
+
+    if (action === 'toggle-category') {
+      if (refs.categoryList.hidden) openCategory();
+      else closeCategory();
+      return;
+    }
+    if (action === 'choose-category') {
+      chooseCategory(actionEl);
+      return;
+    }
+
     if (action === 'new-note') {
       await createNewNote();
       return;
@@ -1070,8 +1142,6 @@ export function createNotesView() {
       currentNote.title = target.value;
     } else if (target.id === 'noteCategory') {
       currentNote.category = target.value.trim();
-    } else if (target.id === 'noteTags') {
-      currentNote.tags = parseTags(target.value);
     } else {
       return;
     }
@@ -1094,6 +1164,25 @@ export function createNotesView() {
 
   /** 键盘事件：查找/替换快捷键、新建目录输入框 Enter 确认 / Esc 取消 */
   function handleKeydown(event) {
+    if (event.target === refs.noteCategory) {
+      const list = refs.categoryList;
+      const active = list.querySelector('.active');
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+        event.preventDefault();
+        if (list.hidden) openCategory();
+        else if (event.key === 'Home') highlightCategory(list.firstElementChild);
+        else if (event.key === 'End') highlightCategory(list.lastElementChild);
+        else if (event.key === 'ArrowDown') highlightCategory(active.nextElementSibling || list.firstElementChild);
+        else highlightCategory(active.previousElementSibling || list.lastElementChild);
+        return;
+      }
+      if (!list.hidden && ['Escape', 'Enter', ' '].includes(event.key)) {
+        event.preventDefault();
+        if (event.key === 'Escape') closeCategory();
+        else chooseCategory(active);
+        return;
+      }
+    }
     const commandKey = event.metaKey || event.ctrlKey;
     if (commandKey && event.key.toLowerCase() === 'f') {
       event.preventDefault();
@@ -1132,12 +1221,13 @@ export function createNotesView() {
 
   /** 失焦立即保存 */
   function handleFocusOut(event) {
+    if (event.target === refs.noteCategory) closeCategory();
     if (event.target?.closest?.('.editor-shell')) {
       cancelScheduledSelectionPersist();
       persistCurrentSelection();
     }
     const id = event.target.id;
-    if (id === 'noteTitle' || id === 'noteCategory' || id === 'noteTags') {
+    if (id === 'noteTitle' || id === 'noteCategory') {
       saveDebounced.flush();
     }
   }
@@ -1186,14 +1276,16 @@ export function createNotesView() {
           <div class="note-editor" id="noteEditorWrap" hidden>
             <input class="note-title-input" id="noteTitle" type="text" placeholder="无标题笔记" maxlength="120" autocomplete="off" aria-label="笔记标题">
             <div class="note-meta-row">
-              <label class="note-meta-field">
-                <span>目录</span>
-                <select id="noteCategory" aria-label="笔记目录"></select>
-              </label>
-              <label class="note-meta-field note-meta-tags">
-                <span>标签</span>
-                <input id="noteTags" type="text" placeholder="用逗号分隔，如：方案, 复盘" autocomplete="off">
-              </label>
+              <div class="note-meta-field category-picker">
+                <span id="categoryLabel">目录</span>
+                <button type="button" id="noteCategory" data-action="toggle-category" role="combobox"
+                  aria-labelledby="categoryLabel" aria-expanded="false" aria-controls="categoryList"></button>
+                <div id="categoryList" role="listbox" aria-labelledby="categoryLabel" hidden></div>
+              </div>
+              <div class="note-meta-field note-meta-tags">
+                <span id="tagsLabel">标签</span>
+                <div id="noteTags" class="tag-choices" role="group" aria-labelledby="tagsLabel"></div>
+              </div>
               <div class="note-meta-right">
                 <span class="save-status" id="noteSaveStatus" data-state="saved"></span>
                 <button class="icon-btn" type="button" data-action="find-replace" title="查找与替换（⌘F / ⌘H）" aria-label="查找与替换">${ICONS.search}</button>
@@ -1238,6 +1330,7 @@ export function createNotesView() {
       noteEditorWrap: rootEl.querySelector('#noteEditorWrap'),
       noteTitle: rootEl.querySelector('#noteTitle'),
       noteCategory: rootEl.querySelector('#noteCategory'),
+      categoryList: rootEl.querySelector('#categoryList'),
       noteTags: rootEl.querySelector('#noteTags'),
       noteImageInput: rootEl.querySelector('#noteImageInput'),
       noteSaveStatus: rootEl.querySelector('#noteSaveStatus'),
@@ -1282,6 +1375,10 @@ export function createNotesView() {
 
       renderShell();
       container.replaceChildren(rootEl);
+      refs.noteCategory.parentElement.addEventListener('mousedown', (event) => event.preventDefault(), { signal });
+      document.addEventListener('pointerdown', (event) => {
+        if (!refs.categoryList.hidden && !refs.noteCategory.parentElement.contains(event.target)) closeCategory();
+      }, { signal });
 
       rootEl.addEventListener('click', handleClick, { signal });
       rootEl.addEventListener('input', handleInput, { signal });
@@ -1293,6 +1390,7 @@ export function createNotesView() {
       try {
         notes = await repo.listNoteSummaries();
         directories = await repo.listNoteDirectories();
+        tagOptions = availableTags(await repo.getSetting('noteTags', null), notes);
       } catch (error) {
         console.error('[hello] 加载笔记失败:', error);
         notes = [];
@@ -1314,6 +1412,10 @@ export function createNotesView() {
       else hideEditorPane();
     },
 
+    setTagOptions(tags) {
+      tagOptions = tags;
+      renderTags();
+    },
     flushPendingChanges,
 
     async destroy(options = {}) {

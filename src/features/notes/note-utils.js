@@ -13,7 +13,7 @@ export const DEFAULT_CATEGORIES = ['工作', '学习', '灵感', '其他'];
  * @param {string|string[]} input 标签输入
  * @returns {string[]}
  */
-export function parseTags(input) {
+export function parseTags(input, limit = 20) {
   const list = Array.isArray(input) ? input : String(input || '').split(/[,，;；\n]+/);
   const result = [];
   const seen = new Set();
@@ -24,9 +24,14 @@ export function parseTags(input) {
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(tag);
-    if (result.length >= 20) break;
+    if (result.length >= limit) break;
   }
   return result;
+}
+
+export function availableTags(configured, notes) {
+  const source = Array.isArray(configured) ? configured : notes.flatMap(note => note.tags || []);
+  return parseTags(source, Infinity);
 }
 
 /** 将标签数组格式化为输入框显示文本 */

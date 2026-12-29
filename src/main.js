@@ -132,6 +132,7 @@ const ctx = {
   getSettings: () => settings,
   patchSettings(partial) {
     settings = { ...settings, ...partial };
+    if (partial.noteTags) currentView?.setTagOptions?.(partial.noteTags);
   },
   navigate,
   updateThemeButton,

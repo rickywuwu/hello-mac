@@ -3,6 +3,7 @@
  */
 
 import * as repo from '../../data/repository.js';
+import { availableTags, parseTags } from '../notes/note-utils.js';
 import { validateBackup } from '../../core/backup.js';
 import {
   THEME_LABELS,
@@ -32,8 +33,10 @@ import { isDesktopRuntime, saveBackupJson } from '../../core/desktop.js';
 export async function openSettingsModal(ctx) {
   let settings;
   let counts;
+  let tags;
   try {
     [settings, counts] = await Promise.all([repo.getAllSettings(), repo.getDataCounts()]);
+    tags = availableTags(settings.noteTags, Array.isArray(settings.noteTags) ? [] : await repo.listNoteSummaries());
   } catch (error) {
     console.error('[hello] 读取设置失败:', error);
     showToast('读取设置失败，请重试', 'error');
@@ -76,6 +79,16 @@ export async function openSettingsModal(ctx) {
       </section>
 
       <section class="settings-section">
+        <h4>笔记标签</h4>
+        <form class="tag-form">
+          <input type="text" aria-label="新标签" placeholder="输入标签名称，按回车添加" autocomplete="off">
+          <button class="btn btn-sm" type="submit">添加</button>
+        </form>
+        <div class="tag-choices" id="settingTags"></div>
+        <p class="settings-hint">在笔记中点击标签即可多选。这里移除标签会保留已有笔记上的标记。</p>
+      </section>
+
+      <section class="settings-section">
         <h4>数据备份</h4>
         <p class="settings-hint">所有数据仅保存在本机 SQLite 文件中。JSON 可用于完整恢复，Markdown 便于阅读和长期归档。</p>
         <div class="backup-actions">
@@ -104,6 +117,43 @@ export async function openSettingsModal(ctx) {
     footer,
     className: 'modal-lg',
     onMount(modal, close) {
+      const form = modal.querySelector('.tag-form');
+      const input = form.querySelector('input');
+      const list = modal.querySelector('#settingTags');
+      function drawTags() {
+        list.innerHTML = tags.map((tag, i) =>
+          `<button type="button" class="tag-choice" data-index="${i}" aria-label="移除标签 ${escapeHtml(tag)}">${escapeHtml(tag)} ×</button>`
+        ).join('');
+      }
+      drawTags();
+      async function saveTags(next, adding) {
+        if (input.disabled) return;
+        input.disabled = true;
+        try {
+          await repo.setSetting('noteTags', next);
+          tags = next;
+          ctx.patchSettings({ noteTags: tags });
+          drawTags();
+          if (adding) input.value = '';
+        } catch {
+          showToast('标签保存失败，请重试', 'error');
+        } finally {
+          input.disabled = false;
+          if (adding && input.isConnected) input.focus();
+        }
+      }
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const additions = parseTags(input.value, Infinity);
+        if (!additions.length) return showToast('请输入标签名称');
+        const next = parseTags([...tags, ...additions], Infinity);
+        if (next.length === tags.length) return showToast('标签已存在');
+        void saveTags(next, true);
+      });
+      list.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-index]');
+        if (button) void saveTags(tags.filter((_, i) => i !== Number(button.dataset.index)), false);
+      });
       const markTheme = (mode) => {
         modal.querySelectorAll('[data-theme-option]').forEach((button) => {
           const active = button.dataset.themeOption === mode;
