@@ -29,14 +29,21 @@ npm run tauri:dev
 npm run tauri:build
 ```
 
-产物：
+默认构建当前机器架构。团队分发建议构建 Universal DMG（需要安装两个 Rust
+目标）：
 
-```text
-src-tauri/target/release/bundle/dmg/Hello_0.1.0_x64.dmg
+```bash
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+npm run tauri:build:universal
 ```
 
-当前构建面向本机 Intel Mac（`x86_64`）。如需 Apple Silicon 版本，应在 Apple
-Silicon Mac 或配置对应 Rust target 后单独构建。
+Universal 产物：
+
+```text
+src-tauri/target/universal-apple-darwin/release/bundle/dmg/Hello_0.1.0_universal.dmg
+```
+
+当前已在 Intel Mac 上验证 Universal 二进制，包含 `x86_64` 与 `arm64` 两种架构。
 
 ## 数据与安全
 
