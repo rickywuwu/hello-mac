@@ -57,6 +57,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var pendingLoad: [String: Any]?
     private var pendingTheme = "light"
     private var isFlushing = false
+    private var autoSaveInterval = 5
 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?
@@ -120,6 +121,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             "revision": note.summary.revision,
             "html": note.html,
             "theme": theme,
+            "autoSaveInterval": autoSaveInterval,
         ]
         if ready {
             applyLoad(payload)
@@ -147,6 +149,13 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         pendingTheme = theme
         guard ready else { return }
         webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.setTheme(\(jsonString(theme)));", completionHandler: nil)
+    }
+
+    /// 同步自动保存间隔到编辑器页面（秒）
+    func setAutoSaveInterval(_ seconds: Int) {
+        autoSaveInterval = max(1, seconds)
+        guard ready else { return }
+        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.setAutoSaveInterval(\(autoSaveInterval));", completionHandler: nil)
     }
 
     private func jsonString(_ value: String) -> String {

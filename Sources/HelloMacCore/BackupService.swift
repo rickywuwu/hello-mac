@@ -48,7 +48,12 @@ public enum BackupServiceError: LocalizedError {
 
 /// 完整 SQLite 快照导出与恢复校验
 public enum BackupService {
-    /// 导出到 `<root>/hello-backup-<timestamp>/`，包含独立 SQLite 快照与 manifest.json
+    /// 备份快照文件名：使用应用专有扩展名，避免直接暴露为 .sqlite3
+    public static let snapshotFilename = "Hello.hellobackup"
+    /// 兼容旧版本导出的明文数据库扩展名
+    public static let legacySnapshotFilename = "Hello.sqlite3"
+
+    /// 导出到 `<root>/hello-backup-<timestamp>/`，包含独立快照与 manifest.json
     public static func exportSnapshot(repository: Repository, to root: URL) async throws -> URL {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
@@ -57,7 +62,7 @@ public enum BackupService {
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let folder = root.appendingPathComponent("hello-backup-\(formatter.string(from: Date()))", isDirectory: true)
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
-        let snapshotURL = folder.appendingPathComponent("Hello.sqlite3")
+        let snapshotURL = folder.appendingPathComponent(snapshotFilename)
         try await repository.database.async { db in
             try db.backup(to: snapshotURL)
         }
@@ -76,12 +81,18 @@ public enum BackupService {
         return folder
     }
 
-    /// 校验旧备份目录，返回 manifest 与快照文件 URL
+    /// 校验备份目录（支持新版 Hello.hellobackup 与旧版 Hello.sqlite3），返回 manifest 与快照文件 URL
     public static func validateBackupFolder(_ folder: URL) throws -> (manifest: BackupManifest, snapshotURL: URL) {
         let fileManager = FileManager.default
-        let snapshotURL = folder.appendingPathComponent("Hello.sqlite3")
-        guard fileManager.fileExists(atPath: snapshotURL.path) else {
-            throw BackupServiceError.invalidBackup("备份目录中缺少 Hello.sqlite3")
+        let currentSnapshotURL = folder.appendingPathComponent(snapshotFilename)
+        let legacySnapshotURL = folder.appendingPathComponent(legacySnapshotFilename)
+        let snapshotURL: URL
+        if fileManager.fileExists(atPath: currentSnapshotURL.path) {
+            snapshotURL = currentSnapshotURL
+        } else if fileManager.fileExists(atPath: legacySnapshotURL.path) {
+            snapshotURL = legacySnapshotURL
+        } else {
+            throw BackupServiceError.invalidBackup("备份目录中缺少 \(snapshotFilename)")
         }
         let manifestURL = folder.appendingPathComponent("manifest.json")
         let manifest: BackupManifest

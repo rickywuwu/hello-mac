@@ -31,6 +31,7 @@ final class NotesViewModel: ObservableObject {
     init(model: AppModel) {
         self.model = model
         self.editor = EditorController(repository: model.repository)
+        self.editor.setAutoSaveInterval(model.autoSaveInterval)
         editor.saveHandler = { [weak self] noteId, html, expectedRevision, seq, sessionId in
             guard let self else { return EditorSaveResult(ok: false, revision: nil, error: "页面已关闭", isConflict: false) }
             return await self.saveFromEditor(noteId: noteId, html: html, expectedRevision: expectedRevision, seq: seq, sessionId: sessionId)
@@ -199,10 +200,16 @@ final class NotesViewModel: ObservableObject {
         }
     }
 
+    /// 同步自动保存间隔设置到网页编辑器
+    func applyAutoSaveInterval() {
+        editor.setAutoSaveInterval(model.autoSaveInterval)
+    }
+
     func scheduleMetadataSave() {
         metadataTask?.cancel()
+        let interval = max(1, model.autoSaveInterval)
         metadataTask = Task {
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
             guard !Task.isCancelled else { return }
             await saveMetadataIfNeeded()
         }

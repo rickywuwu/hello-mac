@@ -63,6 +63,7 @@ struct NotesView: View {
             }
             .onChange(of: model.dataVersion) { _ in Task { await vm.reloadAfterDataChange() } }
             .onChange(of: model.themeMode) { _ in vm.applyTheme() }
+            .onChange(of: model.autoSaveInterval) { _ in vm.applyAutoSaveInterval() }
             .onChange(of: model.pendingNoteId) { pending in
                 guard let pending else { return }
                 model.pendingNoteId = nil

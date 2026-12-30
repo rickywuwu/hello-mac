@@ -515,11 +515,17 @@ struct LogsView: View {
 
     private func scheduleAutoSave() {
         saveTask?.cancel()
+        let interval = max(1, model.autoSaveInterval)
         saveTask = Task {
-            try? await Task.sleep(nanoseconds: 700_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
             guard !Task.isCancelled else { return }
             _ = await saveCurrent(force: false)
         }
+    }
+
+    /// 自动保存提示文案，跟随设置中的间隔
+    private var autoSaveHint: String {
+        "输入后 \(AppModel.autoSaveIntervalLabel(model.autoSaveInterval))自动保存"
     }
 
     private func load(date: String) async {
@@ -534,7 +540,7 @@ struct LogsView: View {
                 saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(record.updatedAt) ?? Date()))"
                 saveState = "saved"
             } else {
-                saveStatus = "输入后自动保存"
+                saveStatus = autoSaveHint
                 saveState = "idle"
             }
         } catch {
@@ -555,7 +561,7 @@ struct LogsView: View {
             let saved = try await model.saveLog(date: date, content: snapshot, expectedRevision: revision)
             revision = saved.revision
             if content == snapshot {
-                saveStatus = saved.revision == 0 ? "输入后自动保存" : "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.updatedAt) ?? Date()))"
+                saveStatus = saved.revision == 0 ? autoSaveHint : "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.updatedAt) ?? Date()))"
                 saveState = saved.revision == 0 ? "idle" : "saved"
             }
             return true

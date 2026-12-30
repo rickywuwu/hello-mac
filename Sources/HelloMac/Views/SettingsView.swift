@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var displayName = ""
     @State private var counts: [String: Int] = [:]
     @State private var notificationStatus = "检查中…"
+    @State private var scheduledSummary = "已排期提醒：检查中…"
     @State private var busy = false
     @State private var statusText = ""
     @State private var testStatus = ""
@@ -77,6 +78,28 @@ struct SettingsView: View {
                     }
                 }
 
+                section("自动保存") {
+                    HStack(spacing: 12) {
+                        Text("自动保存间隔").frame(width: 120, alignment: .leading)
+                        Picker("", selection: Binding(get: { model.autoSaveInterval }, set: { value in
+                            Task { await model.setAutoSaveInterval(value) }
+                        })) {
+                            ForEach(AppModel.autoSaveIntervalOptions, id: \.self) { seconds in
+                                Text(AppModel.autoSaveIntervalLabel(seconds)).tag(seconds)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .helloPointer()
+                        .frame(maxWidth: 360)
+                    }
+                    Text("工作日志与工作笔记在输入后按该间隔写入本地 SQLite；降低保存频率可减少磁盘写入与笔记搜索索引重建。切换日期、切换页面、切出笔记与退出前仍会立即保存，不会丢失已输入内容。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(helloSecondary)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 section("消息提醒") {
                     HStack(spacing: 12) {
                         HStack(spacing: 8) {
@@ -96,6 +119,14 @@ struct SettingsView: View {
                             openNotificationSystemSettings()
                         }
                         .helloPointer()
+                    }
+                    HStack(spacing: 8) {
+                        Image(systemName: "clock.badge.checkmark")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(helloSecondary)
+                        Text(scheduledSummary)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(helloSecondary)
                     }
                     HStack(spacing: 10) {
                         Button {
@@ -166,7 +197,7 @@ struct SettingsView: View {
                             .foregroundStyle(helloSecondary)
                             .textSelection(.enabled)
                     }
-                    Text("完整备份包含独立 SQLite 快照与 manifest.json；Markdown 适合阅读归档，不承担完整恢复。恢复前会先校验完整性、版本与外键，并自动保留恢复前快照。")
+                    Text("完整备份包含独立快照 Hello.hellobackup 与 manifest.json（兼容导入旧版 Hello.sqlite3）；Markdown 适合阅读归档，不承担完整恢复。恢复前会先校验完整性、版本与外键，并自动保留恢复前快照。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
@@ -183,6 +214,9 @@ struct SettingsView: View {
         .onAppear {
             displayName = model.displayName
             refreshCounts()
+            refreshNotificationStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshNotificationStatus()
         }
         .onChange(of: model.displayName) { newValue in
@@ -234,6 +268,7 @@ struct SettingsView: View {
                 default:
                     center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
                         DispatchQueue.main.async {
+                            model.refreshReminders()
                             refreshNotificationStatus()
                             testStatus = "权限请求已完成，可点击「发送测试提醒」验证效果"
                         }
@@ -268,6 +303,7 @@ struct SettingsView: View {
                     sendingTest = false
                     return
                 }
+                model.refreshReminders()
                 let content = UNMutableNotificationContent()
                 content.title = "Hello 测试提醒"
                 content.subtitle = "定时提醒工作正常"
@@ -312,6 +348,27 @@ struct SettingsView: View {
             }
             DispatchQueue.main.async {
                 notificationStatus = text
+                refreshScheduledSummary()
+            }
+        }
+    }
+
+    private func refreshScheduledSummary() {
+        UNUserNotificationCenter.current().getPendingNotificationRequests { requests in
+            let scheduled = requests.filter { $0.identifier.hasPrefix("hello-schedule-") }
+            let nextDate = scheduled
+                .compactMap { ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() }
+                .min()
+            let text: String
+            if scheduled.isEmpty {
+                text = "已排期提醒：暂无（开启提醒的事项保存后会自动排期）"
+            } else if let nextDate {
+                text = "已排期提醒：\(scheduled.count) 条 · 最近一条 \(DateHelper.displayShort(DateHelper.key(from: nextDate))) \(DateHelper.timeOfDay(from: nextDate))"
+            } else {
+                text = "已排期提醒：\(scheduled.count) 条"
+            }
+            DispatchQueue.main.async {
+                scheduledSummary = text
             }
         }
     }

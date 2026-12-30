@@ -153,8 +153,8 @@
         dirty: false,
         loading: false
       };
-      let debounceTimer = null;
-      let periodicTimer = null;
+      let saveTimer = null;
+      let autoSaveIntervalMs = 5000;
 
       function post(message) {
         try {
@@ -164,17 +164,22 @@
         }
       }
 
-      function scheduleSnapshot() {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null;
-          sendSnapshotIfDirty();
-        }, 500);
-        if (!periodicTimer) {
-          periodicTimer = setInterval(() => {
-            sendSnapshotIfDirty();
-          }, 3000);
+      function stopSaveTimer() {
+        if (saveTimer) {
+          clearInterval(saveTimer);
+          saveTimer = null;
         }
+      }
+
+      function scheduleSnapshot() {
+        if (saveTimer) return;
+        saveTimer = setInterval(() => {
+          if (!state.dirty) {
+            stopSaveTimer();
+            return;
+          }
+          sendSnapshotIfDirty();
+        }, autoSaveIntervalMs);
       }
 
       function currentSnapshot() {
@@ -450,7 +455,11 @@
         window.HelloEditor = {
           load(payload) {
             state.loading = true;
-            if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+            stopSaveTimer();
+            if (payload.autoSaveInterval) {
+              const ms = Number(payload.autoSaveInterval) * 1000;
+              if (isFinite(ms) && ms >= 1000) autoSaveIntervalMs = ms;
+            }
             state.noteId = payload.noteId || null;
             state.sessionId = payload.sessionId || null;
             state.seq = 0;
@@ -478,7 +487,7 @@
             }, 30);
           },
           flush() {
-            if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+            stopSaveTimer();
             return currentSnapshot();
           },
           ack(payload) {
@@ -486,7 +495,19 @@
             if (payload.ok) {
               state.revision = payload.revision || state.revision;
               state.savedSeq = Math.max(state.savedSeq, payload.seq || 0);
-              if (state.seq <= state.savedSeq) state.dirty = false;
+              if (state.seq <= state.savedSeq) {
+                state.dirty = false;
+                stopSaveTimer();
+              }
+            }
+          },
+          setAutoSaveInterval(seconds) {
+            const ms = Number(seconds) * 1000;
+            if (!isFinite(ms) || ms < 1000 || ms === autoSaveIntervalMs) return;
+            autoSaveIntervalMs = ms;
+            if (saveTimer) {
+              stopSaveTimer();
+              if (state.dirty) scheduleSnapshot();
             }
           },
           insertImage(assetId, alt) {

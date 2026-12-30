@@ -44,6 +44,15 @@ final class AppModel: ObservableObject {
     @Published var displayName: String = ""
     @Published var quickLinkHotkey: String = "cmd+shift+k"
     @Published var backupDirectory: String = defaultBackupDirectory()
+    /// 自动保存间隔（秒），默认 5 秒，可在设置中调整为 10/30/60 秒
+    @Published var autoSaveInterval: Int = 5
+
+    static let autoSaveIntervalOptions = [5, 10, 30, 60]
+
+    /// 自动保存间隔的展示文案
+    static func autoSaveIntervalLabel(_ seconds: Int) -> String {
+        seconds == 60 ? "1 分钟" : "\(seconds) 秒"
+    }
 
     @Published var logs: [LogRecord] = []
     @Published var folders: [Folder] = []
@@ -122,6 +131,8 @@ final class AppModel: ObservableObject {
             displayName = settings["displayName"] ?? ""
             quickLinkHotkey = settings["quickLinkHotkey"] ?? "cmd+shift+k"
             backupDirectory = settings["backupDirectory"] ?? defaultBackupDirectory()
+            let interval = Int(settings["autoSaveInterval"] ?? "") ?? 5
+            autoSaveInterval = Self.autoSaveIntervalOptions.contains(interval) ? interval : 5
             let launchRaw = settings["quickLinkCategoryLaunch"] ?? "[]"
             if let data = launchRaw.data(using: .utf8), let list = try? JSONDecoder().decode([String].self, from: data) {
                 categoryLaunchGroups = Set(list)
@@ -205,6 +216,13 @@ final class AppModel: ObservableObject {
         return true
     }
 
+    /// 更新自动保存间隔并持久化到设置表
+    func setAutoSaveInterval(_ seconds: Int) async {
+        let value = Self.autoSaveIntervalOptions.contains(seconds) ? seconds : 5
+        autoSaveInterval = value
+        try? await repository.setSetting("autoSaveInterval", value: String(value))
+    }
+
     // MARK: - 日志
 
     func saveLog(date: String, content: String, expectedRevision: Int?) async throws -> LogRecord {
@@ -260,11 +278,22 @@ final class AppModel: ObservableObject {
 
     // MARK: - 待办
 
+    /// 待办/日程写入后同步递增数据版本，让日历等页面及时刷新日期格标记与当日列表
+    private func notifyScheduleChanged() {
+        dataVersion += 1
+        onDataChanged?()
+    }
+
+    /// 请求提醒调度器重新同步系统通知排期（例如用户刚授予通知权限后）
+    func refreshReminders() {
+        onDataChanged?()
+    }
+
     func saveTodo(_ todo: TodoItem) async throws -> TodoItem {
         let saved = try await repository.saveTodo(todo)
         todos = try await repository.listTodos()
         todoCompletions = try await repository.allTodoCompletions()
-        onDataChanged?()
+        notifyScheduleChanged()
         return saved
     }
 
@@ -272,14 +301,14 @@ final class AppModel: ObservableObject {
         try await repository.deleteTodo(id: id)
         todos = try await repository.listTodos()
         todoCompletions = try await repository.allTodoCompletions()
-        onDataChanged?()
+        notifyScheduleChanged()
     }
 
     func toggleTodo(todoId: String, occurrenceDate: String, completed: Bool) async throws {
         try await repository.toggleTodoOccurrence(todoId: todoId, occurrenceDate: occurrenceDate, completed: completed)
         todos = try await repository.listTodos()
         todoCompletions = try await repository.allTodoCompletions()
-        onDataChanged?()
+        notifyScheduleChanged()
     }
 
     // MARK: - 日程
@@ -287,14 +316,14 @@ final class AppModel: ObservableObject {
     func saveEvent(_ event: CalendarEvent) async throws -> CalendarEvent {
         let saved = try await repository.saveEvent(event)
         events = try await repository.listEvents()
-        onDataChanged?()
+        notifyScheduleChanged()
         return saved
     }
 
     func deleteEvent(_ id: String) async throws {
         try await repository.deleteEvent(id: id)
         events = try await repository.listEvents()
-        onDataChanged?()
+        notifyScheduleChanged()
     }
 
     // MARK: - 快捷链接

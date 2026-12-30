@@ -1,4 +1,5 @@
 import HelloMacCore
+import AppKit
 import SwiftUI
 import UserNotifications
 
@@ -836,10 +837,17 @@ struct CalendarEditorSheet: View {
                         Spacer()
                     }
                     if notificationDenied {
-                        Label("系统通知权限未开启，请到「设置 → 消息提醒」打开系统设置并允许 Hello 通知。", systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .top, spacing: 8) {
+                            Label("系统通知权限未开启，无法在到点提醒。请允许 Hello 通知，或关闭定时提醒后保存。", systemImage: "exclamationmark.triangle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("打开系统设置") { openNotificationSystemSettings() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .helloPointer()
+                        }
                     } else {
                         Text("提醒由 macOS 系统通知中心定时发送，应用退出后仍会按时提醒。")
                             .font(.system(size: 12))
@@ -963,6 +971,19 @@ struct CalendarEditorSheet: View {
                 endDate = newValue
             }
         }
+        .onChange(of: reminderEnabled) { enabled in
+            guard enabled else { return }
+            Task {
+                let settings = await UNUserNotificationCenter.current().notificationSettings()
+                notificationDenied = settings.authorizationStatus == .denied
+                if settings.authorizationStatus == .notDetermined {
+                    _ = await ensureNotificationPermission()
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshNotificationPermission()
+        }
     }
 
     private func refreshNotificationPermission() {
@@ -970,6 +991,33 @@ struct CalendarEditorSheet: View {
             DispatchQueue.main.async {
                 notificationDenied = settings.authorizationStatus == .denied
             }
+        }
+    }
+
+    /// 保存带提醒的事项前确认系统通知权限，避免保存成功却无法到点提醒
+    private func ensureNotificationPermission() async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        switch settings.authorizationStatus {
+        case .authorized, .provisional:
+            notificationDenied = false
+            return true
+        case .denied:
+            notificationDenied = true
+            return false
+        case .notDetermined:
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+            notificationDenied = !granted
+            return granted
+        @unknown default:
+            return true
+        }
+    }
+
+    private func openNotificationSystemSettings() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.rickywuwu.hello.native"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(bundleID)") {
+            NSWorkspace.shared.open(url)
         }
     }
 
@@ -1035,6 +1083,10 @@ struct CalendarEditorSheet: View {
         working = true
         defer { working = false }
         let reminderValue: Int? = reminderEnabled ? reminderMinutes : nil
+        if reminderValue != nil, await ensureNotificationPermission() == false {
+            errorText = "系统通知权限未开启，无法在到点提醒。请点击「打开系统设置」允许 Hello 通知，或关闭定时提醒后保存。"
+            return
+        }
         let untilValue: String? = (repeatRule != .none && hasRepeatUntil) ? DateHelper.key(from: repeatUntil) : nil
         do {
             if isTodo {

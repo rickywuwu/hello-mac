@@ -261,10 +261,26 @@ final class HelloMacTests: XCTestCase {
 
         let exported = try await BackupService.exportSnapshot(repository: repo, to: root.appendingPathComponent("exports"))
         let validated = try BackupService.validateBackupFolder(exported)
+        XCTAssertEqual(validated.snapshotURL.lastPathComponent, BackupService.snapshotFilename)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: exported.appendingPathComponent("Hello.sqlite3").path))
         XCTAssertEqual(validated.manifest.notes, 1)
         XCTAssertEqual(validated.manifest.todos, 1)
         XCTAssertEqual(validated.manifest.events, 1)
         XCTAssertEqual(validated.manifest.quickLinks, 1)
+
+        // 兼容旧版 Hello.sqlite3 备份目录
+        let legacyFolder = root.appendingPathComponent("legacy-backup")
+        try FileManager.default.createDirectory(at: legacyFolder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: validated.snapshotURL,
+            to: legacyFolder.appendingPathComponent(BackupService.legacySnapshotFilename)
+        )
+        try FileManager.default.copyItem(
+            at: exported.appendingPathComponent("manifest.json"),
+            to: legacyFolder.appendingPathComponent("manifest.json")
+        )
+        let legacyValidated = try BackupService.validateBackupFolder(legacyFolder)
+        XCTAssertEqual(legacyValidated.snapshotURL.lastPathComponent, BackupService.legacySnapshotFilename)
 
         let notesBefore = try await repo.listNotes()
         try await repo.deleteNote(id: notesBefore[0].id)
