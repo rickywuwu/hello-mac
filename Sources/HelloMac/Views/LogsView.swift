@@ -508,17 +508,30 @@ struct LogsView: View {
     }
 
     private var formatToolbar: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
+            textFormatButton("正文", help: "正文") { richController.toggleHeading(level: 0) }
+            textFormatButton("H1", help: "一级标题") { richController.toggleHeading(level: 1) }
+            textFormatButton("H2", help: "二级标题") { richController.toggleHeading(level: 2) }
+            textFormatButton("H3", help: "三级标题") { richController.toggleHeading(level: 3) }
+            Divider().frame(height: 16).padding(.horizontal, 3)
             formatButton(icon: "bold", help: "加粗") { richController.toggleBold() }
             formatButton(icon: "italic", help: "斜体") { richController.toggleItalic() }
             formatButton(icon: "underline", help: "下划线") { richController.toggleUnderline() }
-            Divider().frame(height: 16).padding(.horizontal, 4)
-            formatButton(icon: "heading", help: "标题") { richController.toggleHeading() }
+            formatButton(icon: "strikethrough", help: "删除线") { richController.toggleStrikethrough() }
+            formatButton(icon: "chevron.left.forwardslash.chevron.right", help: "行内代码") { richController.toggleInlineCode() }
+            Divider().frame(height: 16).padding(.horizontal, 3)
+            formatButton(icon: "text.alignleft", help: "左对齐") { richController.setAlignment(.left) }
+            formatButton(icon: "text.aligncenter", help: "居中") { richController.setAlignment(.center) }
+            formatButton(icon: "text.alignright", help: "右对齐") { richController.setAlignment(.right) }
+            Divider().frame(height: 16).padding(.horizontal, 3)
             formatButton(icon: "list.bullet", help: "项目列表") { richController.toggleBulletList() }
             formatButton(icon: "list.number", help: "编号列表") { richController.toggleNumberedList() }
-            Spacer()
+            formatButton(icon: "checklist", help: "待办列表") { richController.toggleTaskList() }
+            formatButton(icon: "text.quote", help: "引用") { richController.toggleQuote() }
+            formatButton(icon: "minus", help: "分割线") { richController.insertDivider() }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 28)
+        .padding(.horizontal, 24)
         .padding(.vertical, 7)
         .background(helloSurface)
     }
@@ -528,18 +541,28 @@ struct LogsView: View {
             action()
             richController.focus()
         } label: {
-            Group {
-                if icon == "heading" {
-                    Text("H")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 13, weight: .medium))
-                }
-            }
-            .foregroundStyle(helloSecondary)
-            .frame(width: 28, height: 26)
-            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
+            Image(systemName: icon)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(helloSecondary)
+                .frame(width: 27, height: 26)
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain).helloPointer()
+        .help(help)
+        .disabled(isLoading)
+    }
+
+    private func textFormatButton(_ title: String, help: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            richController.focus()
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                .foregroundStyle(helloSecondary)
+                .frame(minWidth: 26, minHeight: 26)
+                .padding(.horizontal, title == "正文" ? 4 : 1)
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain).helloPointer()
         .help(help)

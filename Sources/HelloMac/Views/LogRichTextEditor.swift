@@ -4,7 +4,6 @@ import SwiftUI
 /// 工作日志轻量富文本样式与排版常量
 enum LogRichTextStyle {
     static let fontSize: CGFloat = 15.5
-    static let headingSize: CGFloat = 22
     static let lineSpacing: CGFloat = 7
     static let textInset = NSSize(width: 28, height: 22)
 
@@ -12,13 +11,34 @@ enum LogRichTextStyle {
         NSFont.systemFont(ofSize: fontSize)
     }
 
-    static func headingFont() -> NSFont {
-        NSFont.systemFont(ofSize: headingSize, weight: .bold)
+    static func monoFont(size: CGFloat, bold: Bool = false, italic: Bool = false) -> NSFont {
+        let manager = NSFontManager.shared
+        var font = NSFont(name: "Menlo", size: size) ?? NSFont.monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular)
+        if bold { font = manager.convert(font, toHaveTrait: .boldFontMask) }
+        if italic { font = manager.convert(font, toHaveTrait: .italicFontMask) }
+        return font
     }
 
-    static func paragraphStyle() -> NSParagraphStyle {
+    static func headingFont(level: Int) -> NSFont {
+        switch level {
+        case 1: return NSFont.systemFont(ofSize: 26, weight: .bold)
+        case 2: return NSFont.systemFont(ofSize: 22, weight: .bold)
+        case 3: return NSFont.systemFont(ofSize: 18, weight: .semibold)
+        default: return baseFont()
+        }
+    }
+
+    static func headingLevel(for size: CGFloat) -> Int {
+        if size >= 24 { return 1 }
+        if size >= 20 { return 2 }
+        if size >= 17 { return 3 }
+        return 0
+    }
+
+    static func paragraphStyle(alignment: NSTextAlignment = .natural) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
+        style.alignment = alignment
         return style
     }
 
@@ -39,21 +59,25 @@ enum LogRichTextStyle {
         result.beginEditing()
         result.enumerateAttributes(in: full, options: []) { attrs, range, _ in
             let sourceFont = attrs[.font] as? NSFont
+            let sourceParagraph = attrs[.paragraphStyle] as? NSParagraphStyle
             let size = max(fontSize, sourceFont?.pointSize ?? fontSize)
-            var font = NSFont.systemFont(ofSize: size)
-            if let sourceFont {
-                let traits = manager.traits(of: sourceFont)
-                if traits.contains(.boldFontMask) {
-                    font = manager.convert(font, toHaveTrait: .boldFontMask)
-                }
-                if traits.contains(.italicFontMask) {
-                    font = manager.convert(font, toHaveTrait: .italicFontMask)
-                }
+            let traits = sourceFont.map { manager.traits(of: $0) } ?? []
+            let isBold = traits.contains(.boldFontMask)
+            let isItalic = traits.contains(.italicFontMask)
+            let isMono = sourceFont?.fontDescriptor.symbolicTraits.contains(.monoSpace) ?? false
+            let font: NSFont
+            if isMono {
+                font = monoFont(size: size, bold: isBold, italic: isItalic)
+            } else {
+                var system = NSFont.systemFont(ofSize: size)
+                if isBold { system = manager.convert(system, toHaveTrait: .boldFontMask) }
+                if isItalic { system = manager.convert(system, toHaveTrait: .italicFontMask) }
+                font = system
             }
             var newAttrs = attrs
             newAttrs[.font] = font
             newAttrs[.foregroundColor] = NSColor.labelColor
-            newAttrs[.paragraphStyle] = paragraphStyle()
+            newAttrs[.paragraphStyle] = paragraphStyle(alignment: sourceParagraph?.alignment ?? .natural)
             result.setAttributes(newAttrs, range: range)
         }
         result.endEditing()
@@ -91,13 +115,27 @@ final class LogRichTextController {
         storage.enumerateAttributes(in: full, options: [.longestEffectiveRangeNotRequired]) { attrs, _, stop in
             if let font = attrs[.font] as? NSFont {
                 let traits = NSFontManager.shared.traits(of: font)
-                if font.pointSize > LogRichTextStyle.fontSize + 1 || traits.contains(.boldFontMask) || traits.contains(.italicFontMask) {
+                if font.pointSize > LogRichTextStyle.fontSize + 1
+                    || traits.contains(.boldFontMask)
+                    || traits.contains(.italicFontMask)
+                    || font.fontDescriptor.symbolicTraits.contains(.monoSpace) {
                     formatted = true
                     stop.pointee = true
                     return
                 }
             }
             if let underline = attrs[.underlineStyle] as? Int, underline != 0 {
+                formatted = true
+                stop.pointee = true
+                return
+            }
+            if let strike = attrs[.strikethroughStyle] as? Int, strike != 0 {
+                formatted = true
+                stop.pointee = true
+                return
+            }
+            if let paragraph = attrs[.paragraphStyle] as? NSParagraphStyle,
+               paragraph.alignment == .center || paragraph.alignment == .right || paragraph.alignment == .justified {
                 formatted = true
                 stop.pointee = true
             }
@@ -166,30 +204,99 @@ final class LogRichTextController {
         textView.didChangeText()
     }
 
-    /// 切换标题字号：当前段落/选区在标题大小与正文字号之间切换
-    func toggleHeading() {
+    func toggleStrikethrough() {
+        toggleDecoration(.strikethroughStyle)
+    }
+
+    private func toggleDecoration(_ key: NSAttributedString.Key) {
+        guard let textView, let storage = textView.textStorage else { return }
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            var attrs = textView.typingAttributes
+            let current = (attrs[key] as? Int) ?? 0
+            if current != 0 {
+                attrs.removeValue(forKey: key)
+            } else {
+                attrs[key] = NSUnderlineStyle.single.rawValue
+            }
+            textView.typingAttributes = attrs
+            return
+        }
+        guard tvCanChange(textView, range: range) else { return }
+        let current = (storage.attribute(key, at: range.location, effectiveRange: nil) as? Int) ?? 0
+        storage.beginEditing()
+        if current != 0 {
+            storage.removeAttribute(key, range: range)
+        } else {
+            storage.addAttribute(key, value: NSUnderlineStyle.single.rawValue, range: range)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    /// 切换行内代码（等宽字体）
+    func toggleInlineCode() {
+        guard let textView, let storage = textView.textStorage else { return }
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            var attrs = textView.typingAttributes
+            let font = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
+            attrs[.font] = convertedCodeFont(font, toMonospace: !font.fontDescriptor.symbolicTraits.contains(.monoSpace))
+            attrs[.foregroundColor] = NSColor.labelColor
+            textView.typingAttributes = attrs
+            return
+        }
+        guard tvCanChange(textView, range: range) else { return }
+        let startFont = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont) ?? LogRichTextStyle.baseFont()
+        let targetMono = !startFont.fontDescriptor.symbolicTraits.contains(.monoSpace)
+        storage.beginEditing()
+        storage.enumerateAttributes(in: range, options: []) { attrs, subRange, _ in
+            let current = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
+            storage.addAttribute(.font, value: convertedCodeFont(current, toMonospace: targetMono), range: subRange)
+            storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: subRange)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    private func convertedCodeFont(_ font: NSFont, toMonospace: Bool) -> NSFont {
+        let manager = NSFontManager.shared
+        let traits = manager.traits(of: font)
+        let isBold = traits.contains(.boldFontMask)
+        let isItalic = traits.contains(.italicFontMask)
+        let size = max(LogRichTextStyle.fontSize, font.pointSize)
+        if toMonospace {
+            return LogRichTextStyle.monoFont(size: LogRichTextStyle.fontSize, bold: isBold, italic: isItalic)
+        }
+        var next = NSFont.systemFont(ofSize: size)
+        if isBold { next = manager.convert(next, toHaveTrait: .boldFontMask) }
+        if isItalic { next = manager.convert(next, toHaveTrait: .italicFontMask) }
+        return next
+    }
+
+    /// 设置标题级别（0 为正文，1-3 为三级标题）；点击当前级别可切换回正文
+    func toggleHeading(level: Int) {
         guard let textView, let storage = textView.textStorage else { return }
         let paragraphRange = currentParagraphRange(textView)
         guard paragraphRange.length > 0, tvCanChange(textView, range: paragraphRange) else { return }
         let font = (storage.attribute(.font, at: paragraphRange.location, effectiveRange: nil) as? NSFont) ?? LogRichTextStyle.baseFont()
-        let isHeading = font.pointSize >= LogRichTextStyle.headingSize - 1
+        let currentLevel = LogRichTextStyle.headingLevel(for: font.pointSize)
+        let targetLevel = currentLevel == level ? 0 : level
         let manager = NSFontManager.shared
         storage.beginEditing()
         storage.enumerateAttributes(in: paragraphRange, options: []) { attrs, subRange, _ in
             let current = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
             let traits = manager.traits(of: current)
+            let isItalic = traits.contains(.italicFontMask)
+            let isMono = current.fontDescriptor.symbolicTraits.contains(.monoSpace)
+            let size = targetLevel == 0 ? LogRichTextStyle.fontSize : LogRichTextStyle.headingFont(level: targetLevel).pointSize
             var next: NSFont
-            if isHeading {
-                next = LogRichTextStyle.baseFont()
-                if traits.contains(.italicFontMask) {
-                    next = manager.convert(next, toHaveTrait: .italicFontMask)
-                }
+            if isMono {
+                next = LogRichTextStyle.monoFont(size: targetLevel == 0 ? LogRichTextStyle.fontSize : size, bold: targetLevel > 0, italic: isItalic)
             } else {
-                next = LogRichTextStyle.headingFont()
-                if traits.contains(.italicFontMask) {
-                    next = manager.convert(next, toHaveTrait: .italicFontMask)
-                }
+                next = targetLevel == 0 ? LogRichTextStyle.baseFont() : LogRichTextStyle.headingFont(level: targetLevel)
             }
+            if isItalic { next = manager.convert(next, toHaveTrait: .italicFontMask) }
             storage.addAttribute(.font, value: next, range: subRange)
             storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: subRange)
         }
@@ -197,15 +304,59 @@ final class LogRichTextController {
         textView.didChangeText()
     }
 
+    /// 设置当前段落/选区对齐方式
+    func setAlignment(_ alignment: NSTextAlignment) {
+        guard let textView, let storage = textView.textStorage else { return }
+        let nsString = textView.string as NSString
+        guard nsString.length > 0 else { return }
+        let selected = textView.selectedRange()
+        let range = selected.length == 0 ? currentParagraphRange(textView) : nsString.lineRange(for: selected)
+        guard range.length > 0, tvCanChange(textView, range: range) else { return }
+        let style = LogRichTextStyle.paragraphStyle(alignment: alignment)
+        storage.beginEditing()
+        storage.addAttribute(.paragraphStyle, value: style, range: range)
+        storage.endEditing()
+        var typing = textView.typingAttributes
+        typing[.paragraphStyle] = style
+        textView.typingAttributes = typing
+        textView.didChangeText()
+    }
+
     func toggleBulletList() {
-        toggleList(numbered: false)
+        togglePrefix(.bullet)
     }
 
     func toggleNumberedList() {
-        toggleList(numbered: true)
+        togglePrefix(.numbered)
     }
 
-    private func toggleList(numbered: Bool) {
+    func toggleTaskList() {
+        togglePrefix(.task)
+    }
+
+    func toggleQuote() {
+        togglePrefix(.quote)
+    }
+
+    /// 在当前光标处插入分割线
+    func insertDivider() {
+        guard let textView, let storage = textView.textStorage else { return }
+        let selected = textView.selectedRange()
+        let nsString = textView.string as NSString
+        let needsLeadingNewline = selected.location > 0 && !nsString.substring(to: selected.location).hasSuffix("\n")
+        let insertion = (needsLeadingNewline ? "\n" : "") + "──────────────\n"
+        guard textView.shouldChangeText(in: selected, replacementString: insertion) else { return }
+        storage.replaceCharacters(in: selected, with: insertion)
+        textView.didChangeText()
+        let caret = selected.location + (insertion as NSString).length
+        textView.setSelectedRange(NSRange(location: caret, length: 0))
+    }
+
+    private enum PrefixKind {
+        case bullet, numbered, task, quote
+    }
+
+    private func togglePrefix(_ kind: PrefixKind) {
         guard let textView, let storage = textView.textStorage else { return }
         let nsString = textView.string as NSString
         guard nsString.length > 0 else { return }
@@ -221,7 +372,13 @@ final class LogRichTextController {
         let contentText = (rawText as NSString).substring(to: max(0, contentLength))
         let lines = contentText.components(separatedBy: "\n")
         guard lines.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return }
-        let prefixPattern = numbered ? #"^\s*\d+\.\s+"# : #"^\s*•\s+"#
+        let prefixPattern: String
+        switch kind {
+        case .bullet: prefixPattern = #"^\s*•\s+"#
+        case .numbered: prefixPattern = #"^\s*\d+\.\s+"#
+        case .task: prefixPattern = #"^\s*[☐☑]\s+"#
+        case .quote: prefixPattern = #"^\s*│\s+"#
+        }
         let nonEmpty = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let allHavePrefix = nonEmpty.allSatisfy { $0.range(of: prefixPattern, options: .regularExpression) != nil }
         var output: [String] = []
@@ -234,11 +391,18 @@ final class LogRichTextController {
             let stripped = stripListPrefix(line)
             if allHavePrefix {
                 output.append(stripped)
-            } else if numbered {
-                output.append("\(counter). \(stripped)")
-                counter += 1
             } else {
-                output.append("• \(stripped)")
+                switch kind {
+                case .bullet:
+                    output.append("• \(stripped)")
+                case .numbered:
+                    output.append("\(counter). \(stripped)")
+                    counter += 1
+                case .task:
+                    output.append("☐ \(stripped)")
+                case .quote:
+                    output.append("│ \(stripped)")
+                }
             }
         }
         let replacement = output.joined(separator: "\n")
@@ -251,7 +415,7 @@ final class LogRichTextController {
     }
 
     private func stripListPrefix(_ line: String) -> String {
-        if let range = line.range(of: #"^\s*(•|\d+\.)\s+"#, options: .regularExpression) {
+        if let range = line.range(of: #"^\s*(•|☐|☑|│|\d+\.)\s+"#, options: .regularExpression) {
             return String(line[range.upperBound...])
         }
         return line
@@ -360,6 +524,10 @@ struct LogRichTextEditor: NSViewRepresentable {
                 documentAttributes: nil
                ) {
                 let normalized = LogRichTextStyle.normalize(imported)
+                // HTML 导入会补一个结尾换行，按原始纯文本修正避免每次加载多出空行
+                if !plain.hasSuffix("\n"), normalized.string.hasSuffix("\n") {
+                    normalized.deleteCharacters(in: NSRange(location: normalized.length - 1, length: 1))
+                }
                 textView.textStorage?.setAttributedString(normalized)
             } else {
                 let attributes = LogRichTextStyle.baseAttributes()

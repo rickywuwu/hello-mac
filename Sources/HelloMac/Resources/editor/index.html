@@ -125,9 +125,136 @@
     .w-e-hover-bar { display: none !important; }
     .w-e-progress-bar { background: var(--h-accent) !important; }
     .w-e-text-container .w-e-scroll { overflow: visible !important; }
+
+    /* 仿飞书左侧加号插入菜单 */
+    #insert-trigger {
+      position: fixed;
+      left: 14px;
+      top: 24px;
+      z-index: 130;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid var(--h-border);
+      border-radius: 9px;
+      background: var(--h-bg);
+      color: var(--h-muted);
+      font-size: 20px;
+      line-height: 28px;
+      text-align: center;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(31, 35, 41, 0.06);
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    #insert-trigger:hover { background: var(--h-soft); color: var(--h-accent); }
+    #insert-menu {
+      position: fixed;
+      left: 52px;
+      top: 24px;
+      z-index: 131;
+      width: 252px;
+      max-height: 460px;
+      overflow-y: auto;
+      padding: 8px;
+      box-sizing: border-box;
+      background: var(--h-bg);
+      border: 1px solid var(--h-border);
+      border-radius: 12px;
+      box-shadow: 0 12px 36px rgba(31, 35, 41, 0.18), 0 2px 6px rgba(31, 35, 41, 0.08);
+    }
+    #insert-menu.hidden, #table-picker.hidden { display: none !important; }
+    .insert-section-title {
+      padding: 6px 6px 4px;
+      color: var(--h-muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .insert-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      margin-bottom: 4px;
+    }
+    .insert-item {
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--h-ink);
+      font-size: 12.5px;
+      padding: 8px 4px;
+      text-align: center;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .insert-item:hover { background: var(--h-soft); color: var(--h-accent); }
+    .insert-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--h-ink);
+      font-size: 13px;
+      padding: 8px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .insert-row:hover { background: var(--h-soft); color: var(--h-accent); }
+    #table-picker {
+      margin: 4px 4px 6px;
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--h-soft);
+    }
+    .table-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 16px);
+      gap: 3px;
+      justify-content: center;
+    }
+    .table-cell {
+      width: 16px;
+      height: 16px;
+      padding: 0;
+      border: 1px solid var(--h-border);
+      border-radius: 3px;
+      background: var(--h-bg);
+      cursor: pointer;
+    }
+    .table-cell.active { border-color: var(--h-accent); background: var(--h-selection); }
+    #table-size {
+      margin-top: 6px;
+      text-align: center;
+      color: var(--h-muted);
+      font-size: 12px;
+    }
   </style>
 </head>
 <body>
+  <button id="insert-trigger" type="button" title="插入内容" aria-label="插入内容">+</button>
+  <div id="insert-menu" class="hidden">
+    <div class="insert-section-title">基础</div>
+    <div class="insert-grid">
+      <button class="insert-item" type="button" data-insert="paragraph">正文</button>
+      <button class="insert-item" type="button" data-insert="h1">H1</button>
+      <button class="insert-item" type="button" data-insert="h2">H2</button>
+      <button class="insert-item" type="button" data-insert="h3">H3</button>
+      <button class="insert-item" type="button" data-insert="bulletedList">项目列表</button>
+      <button class="insert-item" type="button" data-insert="numberedList">编号列表</button>
+      <button class="insert-item" type="button" data-insert="todo">待办</button>
+      <button class="insert-item" type="button" data-insert="blockquote">引用</button>
+    </div>
+    <div class="insert-section-title">常用</div>
+    <button class="insert-row" type="button" data-insert="table"><span>表格</span><span>›</span></button>
+    <div id="table-picker" class="hidden">
+      <div class="table-grid" id="table-grid"></div>
+      <div id="table-size">1 × 1</div>
+    </div>
+    <button class="insert-row" type="button" data-insert="codeBlock"><span>代码块</span><span></span></button>
+    <button class="insert-row" type="button" data-insert="divider"><span>分割线</span><span></span></button>
+  </div>
   <div id="toolbar"></div>
   <div id="editor-scroll"><div id="editor-container"></div></div>
   <script src="./wangeditor.js"></script>
@@ -144,6 +271,7 @@
       ];
 
       let editor = null;
+      let toolbar = null;
       let state = {
         noteId: null,
         sessionId: null,
@@ -409,7 +537,7 @@
           },
           mode: 'default'
         });
-        createToolbar({
+        toolbar = createToolbar({
           editor,
           selector: '#toolbar',
           config: { toolbarKeys },
@@ -417,6 +545,7 @@
         });
 
         setupFloatingToolbar();
+        setupInsertMenu();
 
         document.addEventListener('paste', (event) => {
           const items = Array.from(event.clipboardData?.items || []);
@@ -538,6 +667,122 @@
         };
 
         post({ type: 'ready' });
+      }
+
+      function hideInsertMenu() {
+        const menu = document.getElementById('insert-menu');
+        const picker = document.getElementById('table-picker');
+        if (menu) menu.classList.add('hidden');
+        if (picker) picker.classList.add('hidden');
+      }
+
+      function runInsertAction(action) {
+        hideInsertMenu();
+        if (!editor || !toolbar) return;
+        const menus = toolbar.getMenus();
+        try {
+          editor.focus();
+          if (action === 'paragraph' || action === 'h1' || action === 'h2' || action === 'h3') {
+            const value = action === 'paragraph' ? 'paragraph' : action.replace('h', 'header');
+            const menu = menus.headerSelect;
+            if (menu && typeof menu.exec === 'function') menu.exec(editor, value);
+          } else {
+            const menu = menus[action];
+            if (menu && typeof menu.exec === 'function') menu.exec(editor);
+          }
+          editor.focus();
+        } catch (error) {
+          console.error('insert action failed', error);
+        }
+      }
+
+      function insertBlankTable(rows, cols) {
+        hideInsertMenu();
+        if (!editor || !toolbar) return;
+        const tableMenu = toolbar.getMenus().insertTable;
+        try {
+          editor.focus();
+          if (tableMenu && typeof tableMenu.insertTable === 'function') {
+            tableMenu.insertTable(editor, rows, cols);
+          }
+          editor.focus();
+        } catch (error) {
+          console.error('insert table failed', error);
+        } finally {
+          // 确保表格后始终可以继续输入后续内容
+          setTimeout(() => {
+            if (editor) editor.focus();
+          }, 0);
+        }
+      }
+
+      function setupInsertMenu() {
+        const trigger = document.getElementById('insert-trigger');
+        const menu = document.getElementById('insert-menu');
+        const picker = document.getElementById('table-picker');
+        const grid = document.getElementById('table-grid');
+        const sizeLabel = document.getElementById('table-size');
+        if (!trigger || !menu || !grid || !picker || !sizeLabel) return;
+
+        let hoverRow = 1;
+        let hoverCol = 1;
+        const cells = [];
+        for (let y = 0; y < 8; y += 1) {
+          for (let x = 0; x < 8; x += 1) {
+            const cell = document.createElement('button');
+            cell.type = 'button';
+            cell.className = 'table-cell';
+            cell.dataset.x = String(x);
+            cell.dataset.y = String(y);
+            cell.setAttribute('aria-label', (y + 1) + ' 行 ' + (x + 1) + ' 列');
+            cell.addEventListener('mouseenter', () => {
+              hoverRow = y + 1;
+              hoverCol = x + 1;
+              sizeLabel.textContent = hoverRow + ' × ' + hoverCol;
+              cells.forEach((item) => {
+                const cx = Number(item.dataset.x);
+                const cy = Number(item.dataset.y);
+                item.classList.toggle('active', cx <= x && cy <= y);
+              });
+            });
+            cell.addEventListener('click', (event) => {
+              event.preventDefault();
+              insertBlankTable(y + 1, x + 1);
+            });
+            grid.appendChild(cell);
+            cells.push(cell);
+          }
+        }
+        sizeLabel.textContent = hoverRow + ' × ' + hoverCol;
+
+        trigger.addEventListener('mousedown', (event) => event.preventDefault());
+        trigger.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const willOpen = menu.classList.contains('hidden');
+          menu.classList.toggle('hidden', !willOpen);
+          picker.classList.add('hidden');
+          if (willOpen && editor) editor.focus();
+        });
+        menu.addEventListener('mousedown', (event) => event.preventDefault());
+        menu.addEventListener('click', (event) => {
+          const button = event.target.closest('[data-insert]');
+          if (!button) return;
+          const action = button.dataset.insert;
+          if (action === 'table') {
+            picker.classList.toggle('hidden');
+            return;
+          }
+          runInsertAction(action);
+        });
+        document.addEventListener('pointerdown', (event) => {
+          if (menu.classList.contains('hidden')) return;
+          if (menu.contains(event.target) || trigger.contains(event.target)) return;
+          hideInsertMenu();
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape') hideInsertMenu();
+        });
       }
 
       let inLoad = false;
