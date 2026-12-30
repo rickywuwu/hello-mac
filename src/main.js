@@ -174,7 +174,11 @@ function renderShell() {
   app.innerHTML = `
     <header class="app-header">
       <div class="app-header-inner">
-        <a class="brand" href="#/logs" aria-label="Hello 工作台">Hello<span class="brand-mark"></span></a>
+        <a class="brand" href="#/logs" aria-label="Hello 工作台">
+          <span class="brand-name">Hello</span><span class="brand-mark"></span>
+        </a>
+        <span class="app-context">个人工作台</span>
+        <span class="app-header-divider" aria-hidden="true"></span>
         <nav class="app-nav" id="appNav" aria-label="主导航">
           ${VIEW_ORDER.map(
             (id) =>
@@ -182,6 +186,7 @@ function renderShell() {
           ).join('')}
         </nav>
         <div class="app-actions">
+          <span class="local-status" title="数据只保存在本机 SQLite 数据库中"><span class="local-status-dot"></span>本机</span>
           <button class="icon-btn" id="themeBtn" type="button" aria-label="切换主题"></button>
           <button class="icon-btn" id="settingsBtn" type="button" title="应用设置" aria-label="应用设置">${ICONS.settings}</button>
         </div>
