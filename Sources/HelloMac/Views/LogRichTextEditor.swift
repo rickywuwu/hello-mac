@@ -444,6 +444,90 @@ final class LogRichTextController {
     }
 }
 
+/// 日志专用 NSTextView：回车时自动延续项目/编号/待办/引用列表
+final class LogTextView: NSTextView {
+    override func insertNewline(_ sender: Any?) {
+        guard selectedRange().length == 0, let storage = textStorage else {
+            super.insertNewline(sender)
+            return
+        }
+        let caret = selectedRange().location
+        let nsString = string as NSString
+        let safeCaret = min(caret, nsString.length)
+        var lineStart = safeCaret
+        while lineStart > 0 {
+            let ch = nsString.character(at: lineStart - 1)
+            if ch == 10 { break }
+            lineStart -= 1
+        }
+        let lineText = nsString.substring(with: NSRange(location: lineStart, length: safeCaret - lineStart))
+        let patterns: [(String, ListContinuation)] = [
+            (#"^(\s*)(\d+)\.\s+(.*)$"#, .numbered),
+            (#"^(\s*)•\s+(.*)$"#, .bullet),
+            (#"^(\s*)[☐☑]\s+(.*)$"#, .task),
+            (#"^(\s*)│\s+(.*)$"#, .quote),
+        ]
+        for (pattern, kind) in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern),
+                  let match = regex.firstMatch(in: lineText, range: NSRange(location: 0, length: (lineText as NSString).length)) else {
+                continue
+            }
+            let nsLine = lineText as NSString
+            let indent = nsLine.substring(with: match.range(at: 1))
+            let contentRange: NSRange
+            let nextMarker: String
+            switch kind {
+            case .numbered:
+                let number = Int(nsLine.substring(with: match.range(at: 2))) ?? 1
+                contentRange = match.range(at: 3)
+                nextMarker = "\(number + 1). "
+            case .bullet:
+                contentRange = match.range(at: 2)
+                nextMarker = "• "
+            case .task:
+                contentRange = match.range(at: 2)
+                nextMarker = "☐ "
+            case .quote:
+                contentRange = match.range(at: 2)
+                nextMarker = "│ "
+            }
+            let content = nsLine.substring(with: contentRange).trimmingCharacters(in: .whitespaces)
+            if content.isEmpty {
+                // 空列表项再次回车：退出列表，去掉当前行前缀
+                let removeRange = NSRange(location: lineStart, length: safeCaret - lineStart)
+                guard shouldChangeText(in: removeRange, replacementString: "") else { return }
+                storage.replaceCharacters(in: removeRange, with: "")
+                didChangeText()
+                setSelectedRange(NSRange(location: lineStart, length: 0))
+                typingAttributes = LogRichTextStyle.baseAttributes()
+                return
+            }
+            var attrs = LogRichTextStyle.baseAttributes()
+            if lineStart < storage.length,
+               let paragraph = storage.attribute(.paragraphStyle, at: lineStart, effectiveRange: nil) as? NSParagraphStyle {
+                attrs[.paragraphStyle] = LogRichTextStyle.paragraphStyle(alignment: paragraph.alignment)
+            }
+            let insertion = NSAttributedString(string: "\n\(indent)\(nextMarker)", attributes: attrs)
+            let replaceRange = NSRange(location: safeCaret, length: 0)
+            guard shouldChangeText(in: replaceRange, replacementString: insertion.string) else {
+                super.insertNewline(sender)
+                return
+            }
+            storage.replaceCharacters(in: replaceRange, with: insertion)
+            didChangeText()
+            let newCaret = safeCaret + (insertion.string as NSString).length
+            setSelectedRange(NSRange(location: newCaret, length: 0))
+            typingAttributes = attrs
+            return
+        }
+        super.insertNewline(sender)
+    }
+
+    private enum ListContinuation {
+        case bullet, numbered, task, quote
+    }
+}
+
 /// 轻量富文本日志编辑器（NSTextView），支持加粗、斜体、下划线、标题、列表
 struct LogRichTextEditor: NSViewRepresentable {
     let initialHTML: String
@@ -465,7 +549,7 @@ struct LogRichTextEditor: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
 
-        let textView = NSTextView()
+        let textView = LogTextView()
         textView.drawsBackground = false
         textView.isEditable = isEditable
         textView.isSelectable = true

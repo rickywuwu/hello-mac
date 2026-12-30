@@ -15,6 +15,7 @@ let package = Package(
         .executableTarget(
             name: "HelloMac",
             dependencies: ["HelloMacCore"],
+            resources: [.copy("Resources/AppIcon.icns")],
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .testTarget(
