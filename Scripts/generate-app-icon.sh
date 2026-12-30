@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 从白色浮雕版原图重建 macOS 图标。日常打包直接使用已生成的 AppIcon.icns。
+# 从五色圆环原图重建 macOS 图标。日常打包直接使用已生成的 AppIcon.icns。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -8,9 +8,9 @@ trap 'rm -rf "$tmp"' EXIT
 iconset="$tmp/AppIcon.iconset"
 mkdir "$iconset"
 
-# 原图的白色底板约占画布的 91%，给外侧留出透明边距，与系统图标对齐。
+# 保留原图透明边缘，白色底板在 128 像素的图标中约占 107 像素。
 master="$iconset/icon_512x512@2x.png"
-sips -z 906 906 -p 1024 1024 Packaging/AppIcon.png --out "$master" >/dev/null
+sips -z 930 930 -p 1024 1024 Packaging/AppIcon.png --out "$master" >/dev/null
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$master" --out "$iconset/icon_${size}x${size}.png" >/dev/null
   if [[ "$size" != 512 ]]; then
