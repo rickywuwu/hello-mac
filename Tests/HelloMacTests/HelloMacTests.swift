@@ -121,6 +121,13 @@ final class HelloMacTests: XCTestCase {
         } catch let conflict as SaveConflictError {
             XCTAssertEqual(conflict.currentRevision, 2)
         }
+        let richHTML = "<p><b>粗体</b></p>"
+        let rich = try await repo.saveLog(date: "2026-12-30", content: "粗体", html: richHTML, expectedRevision: 2)
+        XCTAssertEqual(rich.revision, 3)
+        XCTAssertEqual(rich.html, richHTML)
+        let loadedRich = try await repo.log(date: "2026-12-30")
+        XCTAssertEqual(loadedRich?.content, "粗体")
+        XCTAssertEqual(loadedRich?.html, richHTML)
         let cleared = try await repo.saveLog(date: "2026-12-30", content: "  ", expectedRevision: nil)
         XCTAssertEqual(cleared.revision, 0)
         let log = try await repo.log(date: "2026-12-30")
@@ -210,7 +217,7 @@ final class HelloMacTests: XCTestCase {
         let database = try Database(url: dbURL)
         let repo = Repository(database: database)
         let version = try database.sync { try $0.userVersion() }
-        XCTAssertEqual(version, 4)
+        XCTAssertEqual(version, 5)
         let oldLinks = try await repo.listQuickLinks()
         XCTAssertEqual(oldLinks.first?.enabled, true)
         XCTAssertEqual(oldLinks.first?.isGeneralSearch, false)

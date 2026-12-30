@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.terminating = false
                 let alert = NSAlert()
                 alert.messageText = "保存尚未完成"
-                alert.informativeText = "当前笔记尚未成功保存，已取消退出。请检查后重试。"
+                alert.informativeText = "内容尚未成功保存，已取消退出。请检查后重试。"
                 alert.runModal()
             }
         }

@@ -38,6 +38,9 @@ struct TodosView: View {
     @State private var deleteTarget: TodoItem?
     @State private var errorMessage: String?
     @State private var highlightedTodoId: String?
+    @State private var visibleLimit = 40
+
+    private let pageSize = 40
 
     private func completed(for todo: TodoItem) -> Bool {
         if todo.repeatRule == .none { return todo.completed }
@@ -57,6 +60,10 @@ struct TodosView: View {
         case .active: return model.todos.filter { !completed(for: $0) }
         case .completed: return model.todos.filter { completed(for: $0) }
         }
+    }
+
+    private var visibleTodos: [TodoItem] {
+        Array(filteredTodos.prefix(visibleLimit))
     }
 
     private var activeCount: Int { model.todos.filter { !completed(for: $0) }.count }
@@ -91,9 +98,17 @@ struct TodosView: View {
                             EmptyStateView(icon: "checklist", title: "没有待办", message: "在上方添加一条待办。")
                                 .frame(minHeight: 360)
                         } else {
-                            ForEach(filteredTodos) { todo in
+                            ForEach(visibleTodos) { todo in
                                 todoRow(todo)
                                     .id(todo.id)
+                            }
+                            if filteredTodos.count > visibleLimit {
+                                Button("加载更多") {
+                                    visibleLimit = min(filteredTodos.count, visibleLimit + pageSize)
+                                }
+                                .buttonStyle(.bordered).helloPointer()
+                                .controlSize(.regular)
+                                .padding(.vertical, 8)
                             }
                         }
                     }
@@ -111,6 +126,7 @@ struct TodosView: View {
         .background(helloCanvas)
         .onAppear { syncTodoHighlight() }
         .onChange(of: filter) { _ in
+            visibleLimit = pageSize
             highlightedTodoId = nil
             syncTodoHighlight()
         }
@@ -324,8 +340,19 @@ struct TodosView: View {
 
     private func syncTodoHighlight() {
         let ids = filteredTodos.map(\.id)
-        if let current = highlightedTodoId, ids.contains(current) { return }
+        if let current = highlightedTodoId, ids.contains(current) {
+            ensureVisibleTodo(current)
+            return
+        }
         highlightedTodoId = filteredTodos.first?.id
+    }
+
+    /// 键盘导航到分页外的条目时自动展开下一批
+    private func ensureVisibleTodo(_ id: String) {
+        guard let index = filteredTodos.firstIndex(where: { $0.id == id }) else { return }
+        if index >= visibleLimit {
+            visibleLimit = min(filteredTodos.count, ((index / pageSize) + 1) * pageSize)
+        }
     }
 
     private func handleTodoKey(_ key: KeyboardNavigationKey) -> Bool {
@@ -351,6 +378,7 @@ struct TodosView: View {
         if let id = highlightedTodoId, let index = list.firstIndex(where: { $0.id == id }) {
             let next = max(0, min(list.count - 1, index + delta))
             highlightedTodoId = list[next].id
+            ensureVisibleTodo(list[next].id)
         } else {
             highlightedTodoId = delta >= 0 ? list.first?.id : list.last?.id
         }

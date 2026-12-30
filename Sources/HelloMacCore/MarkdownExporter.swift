@@ -133,7 +133,8 @@ public enum MarkdownExporter {
         for log in logs.reversed() {
             let monthDir = directory.appendingPathComponent("logs/\(log.date.prefix(7))", isDirectory: true)
             try fileManager.createDirectory(at: monthDir, withIntermediateDirectories: true)
-            let content = "# \(DateHelper.displayDate(log.date))\n\n\(log.content)\n"
+            let body = log.html.isEmpty ? log.content : htmlToMarkdown(log.html)
+            let content = "# \(DateHelper.displayDate(log.date))\n\n\(body)\n"
             try content.write(to: monthDir.appendingPathComponent("\(log.date).md"), atomically: true, encoding: .utf8)
             written += 1
         }

@@ -54,21 +54,21 @@ public final class Repository: @unchecked Sendable {
 
     public func listLogs() async throws -> [LogRecord] {
         try await database.async { db in
-            try db.query("SELECT date, content, revision, updated_at FROM logs ORDER BY date DESC;") { row in
-                LogRecord(date: row.text(0), content: row.text(1), revision: row.int(2), updatedAt: row.text(3))
+            try db.query("SELECT date, content, html, revision, updated_at FROM logs ORDER BY date DESC;") { row in
+                LogRecord(date: row.text(0), content: row.text(1), html: row.text(2), revision: row.int(3), updatedAt: row.text(4))
             }
         }
     }
 
     public func log(date: String) async throws -> LogRecord? {
         try await database.async { db in
-            try db.query("SELECT date, content, revision, updated_at FROM logs WHERE date = ?;", [.text(date)]) { row in
-                LogRecord(date: row.text(0), content: row.text(1), revision: row.int(2), updatedAt: row.text(3))
+            try db.query("SELECT date, content, html, revision, updated_at FROM logs WHERE date = ?;", [.text(date)]) { row in
+                LogRecord(date: row.text(0), content: row.text(1), html: row.text(2), revision: row.int(3), updatedAt: row.text(4))
             }.first
         }
     }
 
-    public func saveLog(date: String, content: String, expectedRevision: Int? = nil) async throws -> LogRecord {
+    public func saveLog(date: String, content: String, html: String = "", expectedRevision: Int? = nil) async throws -> LogRecord {
         try await database.async { db in
             try db.transaction {
                 let existing = try db.query("SELECT revision FROM logs WHERE date = ?;", [.text(date)]) { $0.int(0) }.first
@@ -82,10 +82,10 @@ public final class Repository: @unchecked Sendable {
                 }
                 let nextRevision = (existing ?? 0) + 1
                 try db.execute("""
-                INSERT INTO logs(date, content, revision, updated_at) VALUES (?, ?, ?, ?)
-                ON CONFLICT(date) DO UPDATE SET content = excluded.content, revision = excluded.revision, updated_at = excluded.updated_at;
-                """, [.text(date), .text(content), .int(nextRevision), .text(now)])
-                return LogRecord(date: date, content: content, revision: nextRevision, updatedAt: now)
+                INSERT INTO logs(date, content, html, revision, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(date) DO UPDATE SET content = excluded.content, html = excluded.html, revision = excluded.revision, updated_at = excluded.updated_at;
+                """, [.text(date), .text(content), .text(html), .int(nextRevision), .text(now)])
+                return LogRecord(date: date, content: content, html: html, revision: nextRevision, updatedAt: now)
             }
         }
     }

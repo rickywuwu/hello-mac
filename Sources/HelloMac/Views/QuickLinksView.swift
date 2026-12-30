@@ -64,7 +64,9 @@ struct QuickLinksView: View {
     @State private var isCreating = false
     @State private var deleteTarget: QuickLink?
     @State private var errorMessage: String?
+    @State private var visibleLimit = 40
 
+    private let pageSize = 40
     private let allKey = "__all__"
     private let ungroupedKey = "__ungrouped__"
 
@@ -97,6 +99,10 @@ struct QuickLinksView: View {
         }
     }
 
+    private var visibleLinks: [QuickLink] {
+        Array(filtered.prefix(visibleLimit))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             categorySidebar
@@ -113,8 +119,14 @@ struct QuickLinksView: View {
                 isCreating = true
             }
         }
-        .onChange(of: query) { _ in syncSelection() }
-        .onChange(of: selectedCategory) { _ in syncSelection() }
+        .onChange(of: query) { _ in
+            visibleLimit = pageSize
+            syncSelection()
+        }
+        .onChange(of: selectedCategory) { _ in
+            visibleLimit = pageSize
+            syncSelection()
+        }
         .onChange(of: model.quickLinks.map(\.id)) { _ in syncSelection() }
         .keyboardNavigation(allowsTextInputNavigation: true, handleKey)
         .sheet(isPresented: $isCreating) {
@@ -260,17 +272,26 @@ struct QuickLinksView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, link in
-                            row(link)
-                            if index < filtered.count - 1 {
-                                Rectangle().fill(helloBorder).frame(height: 1).padding(.leading, 62)
+                    VStack(spacing: 12) {
+                        VStack(spacing: 0) {
+                            ForEach(Array(visibleLinks.enumerated()), id: \.element.id) { index, link in
+                                row(link)
+                                if index < visibleLinks.count - 1 {
+                                    Rectangle().fill(helloBorder).frame(height: 1).padding(.leading, 62)
+                                }
                             }
                         }
+                        .background(helloSurface, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(helloBorder, lineWidth: 1))
+                        .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 3)
+                        if filtered.count > visibleLimit {
+                            Button("加载更多") {
+                                visibleLimit = min(filtered.count, visibleLimit + pageSize)
+                            }
+                            .buttonStyle(.bordered).helloPointer()
+                            .controlSize(.regular)
+                        }
                     }
-                    .background(helloSurface, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(helloBorder, lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 3)
                     .padding(24)
                 }
                 .background(helloCanvas)
@@ -378,8 +399,19 @@ struct QuickLinksView: View {
 
     private func syncSelection() {
         let ids = Set(filtered.map(\.id))
-        if let current = selectedLinkId, ids.contains(current) { return }
+        if let current = selectedLinkId, ids.contains(current) {
+            ensureVisibleLink(current)
+            return
+        }
         selectedLinkId = filtered.first?.id
+    }
+
+    /// 键盘导航到分页外的网页时自动展开下一批
+    private func ensureVisibleLink(_ id: String) {
+        guard let index = filtered.firstIndex(where: { $0.id == id }) else { return }
+        if index >= visibleLimit {
+            visibleLimit = min(filtered.count, ((index / pageSize) + 1) * pageSize)
+        }
     }
 
     private func handleKey(_ key: KeyboardNavigationKey) -> Bool {
@@ -404,6 +436,7 @@ struct QuickLinksView: View {
         if let id = selectedLinkId, let index = list.firstIndex(where: { $0.id == id }) {
             let next = max(0, min(list.count - 1, index + delta))
             selectedLinkId = list[next].id
+            ensureVisibleLink(list[next].id)
         } else {
             selectedLinkId = delta >= 0 ? list.first?.id : list.last?.id
         }

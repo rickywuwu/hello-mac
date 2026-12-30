@@ -78,25 +78,13 @@ struct MainView: View {
 
     private var topBar: some View {
         HStack(spacing: 20) {
-            ZStack(alignment: .bottomTrailing) {
-                HStack(spacing: 4) {
-                    Text("Hello")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(helloText)
-                    Circle().fill(helloAccent).frame(width: 5, height: 5).offset(y: 4)
-                }
-                Text(AppInfo.versionLabel)
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(helloAccent)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(helloAccentSoft, in: Capsule())
-                    .overlay(Capsule().stroke(helloAccent.opacity(0.25), lineWidth: 0.5))
-                    .offset(x: 15, y: 10)
-                    .accessibilityLabel("版本 \(AppInfo.versionLabel)")
+            HStack(spacing: 4) {
+                Text("Hello")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(helloText)
+                Circle().fill(helloAccent).frame(width: 5, height: 5).offset(y: 4)
             }
-            .padding(.trailing, 32)
-            .padding(.bottom, 2)
+            .padding(.trailing, 16)
 
             HStack(spacing: 4) {
                 ForEach(AppPage.allCases) { page in
@@ -179,7 +167,7 @@ struct MainView: View {
         Task {
             let ok = await flush()
             if !ok {
-                model.showToast("当前笔记尚未成功保存，请返回「工作笔记」检查草稿")
+                model.showToast("内容尚未成功保存，请返回检查草稿")
             }
         }
     }

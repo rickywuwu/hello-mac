@@ -272,7 +272,7 @@ public final class Database {
         }
     }
 
-    public static let currentVersion = 4
+    public static let currentVersion = 5
 }
 
 extension SQLiteConnection {
@@ -287,6 +287,7 @@ extension SQLiteConnection {
                 CREATE TABLE IF NOT EXISTS logs (
                     date TEXT PRIMARY KEY,
                     content TEXT NOT NULL DEFAULT '',
+                    html TEXT NOT NULL DEFAULT '',
                     revision INTEGER NOT NULL DEFAULT 1,
                     updated_at TEXT NOT NULL
                 );
@@ -443,6 +444,19 @@ extension SQLiteConnection {
                 try transaction {
                     try execute("ALTER TABLE quick_links ADD COLUMN icon_data BLOB;")
                     try setUserVersion(4)
+                }
+            }
+            if version < 5 {
+                // v5：工作日志支持轻量富文本格式，保留纯文本正文用于摘要与搜索
+                try transaction {
+                    let hasLogs = (try query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'logs';") { $0.int(0) }.first ?? 0) > 0
+                    if hasLogs {
+                        let columns = try query("PRAGMA table_info(logs);") { $0.text(1) }
+                        if !columns.contains("html") {
+                            try execute("ALTER TABLE logs ADD COLUMN html TEXT NOT NULL DEFAULT '';")
+                        }
+                    }
+                    try setUserVersion(5)
                 }
             }
         }

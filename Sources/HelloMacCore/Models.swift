@@ -87,14 +87,17 @@ public struct LocalDateTime: Equatable, Hashable, Sendable {
 public struct LogRecord: Identifiable, Equatable, Sendable {
     public var date: String
     public var content: String
+    /// 富文本格式内容（HTML），旧日志为空时按纯文本展示
+    public var html: String
     public var revision: Int
     public var updatedAt: String
 
     public var id: String { date }
 
-    public init(date: String, content: String, revision: Int, updatedAt: String) {
+    public init(date: String, content: String, html: String = "", revision: Int, updatedAt: String) {
         self.date = date
         self.content = content
+        self.html = html
         self.revision = revision
         self.updatedAt = updatedAt
     }

@@ -17,7 +17,13 @@ private enum LogGroupingMode: String, CaseIterable, Identifiable {
 
 struct LogsView: View {
     @EnvironmentObject var model: AppModel
-    @State private var content = ""
+    @State private var plainContent = ""
+    @State private var editorInitialHTML = ""
+    @State private var editorInitialPlain = ""
+    @State private var editorLoadToken = 0
+    @State private var editSeq = 0
+    @State private var richController = LogRichTextController()
+    @State private var flushBox = LogSaveFlushBox()
     @State private var revision = 0
     @State private var loadedDate = ""
     @State private var isLoading = false
@@ -53,6 +59,9 @@ struct LogsView: View {
         }
         .onAppear {
             syncLogHighlight()
+            flushBox.model = model
+            flushBox.controller = richController
+            model.flushActiveEditor = { [flushBox] in await flushBox.flush() }
             if ProcessInfo.processInfo.environment["HELLO_OPEN_ADD_TODO"] == "1" {
                 showAddTodo = true
             }
@@ -61,10 +70,8 @@ struct LogsView: View {
             }
         }
         .onDisappear {
-            // 切换页面时不阻塞界面，但把尚未落盘的日志在后台立即保存
-            guard saveState == "typing" || saveState == "saving" else { return }
+            model.flushActiveEditor = nil
             saveTask?.cancel()
-            Task { _ = await saveCurrent(force: true) }
         }
         .onChange(of: model.logs.map(\.date)) { _ in syncLogHighlight() }
         .onChange(of: model.selectedLogDate) { newValue in
@@ -455,24 +462,32 @@ struct LogsView: View {
 
             Divider()
 
+            formatToolbar
+
+            Divider()
+
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $content)
-                    .font(.system(size: 15.5))
-                    .lineSpacing(7)
-                    .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 22)
-                    .disabled(isLoading)
-                    .focused($editorFocused)
-                    .onChange(of: content) { _ in
+                LogRichTextEditor(
+                    initialHTML: editorInitialHTML,
+                    initialPlain: editorInitialPlain,
+                    loadToken: editorLoadToken,
+                    isEditable: !isLoading,
+                    controller: richController,
+                    onTextChange: { text in
+                        plainContent = text
                         guard !isLoading else { return }
+                        editSeq += 1
                         markDirty()
+                    },
+                    onFocusChange: { focused in
+                        editorFocused = focused
                     }
-                if content.isEmpty && !isLoading && !editorFocused {
+                )
+                if plainContent.isEmpty && !isLoading && !editorFocused {
                     Text("写下今天的工作、进展与想法…")
                         .font(.system(size: 15.5))
                         .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 34)
+                        .padding(.horizontal, 33)
                         .padding(.vertical, 22)
                         .allowsHitTesting(false)
                 }
@@ -481,7 +496,7 @@ struct LogsView: View {
 
             Divider()
             HStack {
-                Text("\(content.count) 字")
+                Text("\(plainContent.count) 字")
                     .font(.system(size: 12))
                     .foregroundStyle(helloSecondary)
                 Spacer()
@@ -492,7 +507,47 @@ struct LogsView: View {
         .background(helloSurface)
     }
 
+    private var formatToolbar: some View {
+        HStack(spacing: 4) {
+            formatButton(icon: "bold", help: "加粗") { richController.toggleBold() }
+            formatButton(icon: "italic", help: "斜体") { richController.toggleItalic() }
+            formatButton(icon: "underline", help: "下划线") { richController.toggleUnderline() }
+            Divider().frame(height: 16).padding(.horizontal, 4)
+            formatButton(icon: "heading", help: "标题") { richController.toggleHeading() }
+            formatButton(icon: "list.bullet", help: "项目列表") { richController.toggleBulletList() }
+            formatButton(icon: "list.number", help: "编号列表") { richController.toggleNumberedList() }
+            Spacer()
+        }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 7)
+        .background(helloSurface)
+    }
+
+    private func formatButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            richController.focus()
+        } label: {
+            Group {
+                if icon == "heading" {
+                    Text("H")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 13, weight: .medium))
+                }
+            }
+            .foregroundStyle(helloSecondary)
+            .frame(width: 28, height: 26)
+            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain).helloPointer()
+        .help(help)
+        .disabled(isLoading)
+    }
+
     private func markDirty() {
+        flushBox.isDirty = true
         saveStatus = "正在输入…"
         saveState = "typing"
         scheduleAutoSave()
@@ -519,8 +574,18 @@ struct LogsView: View {
         loadedDate = date
         do {
             let record = try await model.repository.log(date: date)
-            content = record?.content ?? ""
+            let plain = record?.content ?? ""
+            plainContent = plain
+            editorInitialPlain = plain
+            editorInitialHTML = record?.html ?? ""
+            editorLoadToken += 1
+            editSeq = 0
             revision = record?.revision ?? 0
+            flushBox.model = model
+            flushBox.controller = richController
+            flushBox.date = date
+            flushBox.revision = revision
+            flushBox.isDirty = false
             if let record {
                 saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(record.updatedAt) ?? Date()))"
                 saveState = "saved"
@@ -539,13 +604,22 @@ struct LogsView: View {
     private func saveCurrent(force: Bool) async -> Bool {
         let date = loadedDate.isEmpty ? selectedDate : loadedDate
         guard date == selectedDate || force else { return true }
-        let snapshot = content
+        let snapshot = richController.snapshot()
+        let seqAtStart = editSeq
         saveStatus = "正在保存…"
         saveState = "saving"
         do {
-            let saved = try await model.saveLog(date: date, content: snapshot, expectedRevision: revision)
+            let saved = try await model.saveLog(
+                date: date,
+                content: snapshot.plain,
+                html: snapshot.html,
+                expectedRevision: revision
+            )
             revision = saved.revision
-            if content == snapshot {
+            flushBox.date = date
+            flushBox.revision = saved.revision
+            if editSeq == seqAtStart {
+                flushBox.isDirty = false
                 saveStatus = saved.revision == 0 ? autoSaveHint : "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.updatedAt) ?? Date()))"
                 saveState = saved.revision == 0 ? "idle" : "saved"
             }

@@ -225,8 +225,8 @@ final class AppModel: ObservableObject {
 
     // MARK: - 日志
 
-    func saveLog(date: String, content: String, expectedRevision: Int?) async throws -> LogRecord {
-        let saved = try await repository.saveLog(date: date, content: content, expectedRevision: expectedRevision)
+    func saveLog(date: String, content: String, html: String, expectedRevision: Int?) async throws -> LogRecord {
+        let saved = try await repository.saveLog(date: date, content: content, html: html, expectedRevision: expectedRevision)
         if let index = logs.firstIndex(where: { $0.date == date }) {
             if saved.content.isEmpty { logs.remove(at: index) } else { logs[index] = saved }
         } else if !saved.content.isEmpty {
