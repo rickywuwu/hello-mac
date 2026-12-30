@@ -67,6 +67,12 @@ struct LogsView: View {
                 showDatePicker = true
             }
         }
+        .onDisappear {
+            // 切换页面时不阻塞界面，但把尚未落盘的日志在后台立即保存
+            guard saveState == "typing" || saveState == "saving" else { return }
+            saveTask?.cancel()
+            Task { _ = await saveCurrent(force: true) }
+        }
         .onChange(of: model.logs.map(\.date)) { _ in syncLogHighlight() }
         .onChange(of: model.selectedLogDate) { newValue in
             if filteredLogs.contains(where: { $0.date == newValue }) {

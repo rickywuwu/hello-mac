@@ -172,15 +172,15 @@ struct MainView: View {
 
     private func switchPage(to page: AppPage) {
         guard page != model.page else { return }
+        // 先切换页面，再在后台完成旧页面保存，避免大笔记保存时切换卡顿
+        let flush = model.flushActiveEditor
+        model.page = page
+        guard let flush else { return }
         Task {
-            if let flush = model.flushActiveEditor {
-                let ok = await flush()
-                if !ok {
-                    model.showToast("当前笔记尚未成功保存，已停留在笔记页")
-                    return
-                }
+            let ok = await flush()
+            if !ok {
+                model.showToast("当前笔记尚未成功保存，请返回「工作笔记」检查草稿")
             }
-            model.page = page
         }
     }
 }

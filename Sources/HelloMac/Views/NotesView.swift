@@ -34,7 +34,8 @@ struct NotesView: View {
     private var lifecycleView: some View {
         baseLayout
             .task {
-                model.flushActiveEditor = { [weak vm] in await vm?.flushAll() ?? true }
+                // 强引用持有 vm，确保切换页面后后台 flush 期间编辑器与草稿仍然存活
+                model.flushActiveEditor = { [vm] in await vm.flushAll() }
                 vm.applyTheme()
                 await vm.bootstrapIfNeeded()
                 if let pending = model.pendingNoteId {

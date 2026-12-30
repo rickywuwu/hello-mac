@@ -215,8 +215,10 @@ final class NotesViewModel: ObservableObject {
         }
     }
 
-    func saveMetadataIfNeeded() async {
-        _ = await editor.flush()
+    func saveMetadataIfNeeded(flushEditor: Bool = true) async {
+        if flushEditor {
+            _ = await editor.flush()
+        }
         guard let current = selectedNote else { return }
         let currentTagIDs = Set(current.summary.tags.map(\.id))
         let changed = current.summary.title != title
@@ -356,7 +358,10 @@ final class NotesViewModel: ObservableObject {
 
     func flushAll() async -> Bool {
         let ok = await editor.flush()
-        if ok { await saveMetadataIfNeeded() }
+        if ok {
+            // 正文刚已完成 flush，元数据保存无需再次向编辑器取快照
+            await saveMetadataIfNeeded(flushEditor: false)
+        }
         return ok
     }
 

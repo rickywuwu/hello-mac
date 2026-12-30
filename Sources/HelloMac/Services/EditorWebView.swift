@@ -57,7 +57,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var pendingLoad: [String: Any]?
     private var pendingTheme = "light"
     private var isFlushing = false
-    private var autoSaveInterval = 5
+    private var autoSaveInterval = 10
 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?

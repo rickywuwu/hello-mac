@@ -44,8 +44,8 @@ final class AppModel: ObservableObject {
     @Published var displayName: String = ""
     @Published var quickLinkHotkey: String = "cmd+shift+k"
     @Published var backupDirectory: String = defaultBackupDirectory()
-    /// 自动保存间隔（秒），默认 5 秒，可在设置中调整为 10/30/60 秒
-    @Published var autoSaveInterval: Int = 5
+    /// 自动保存间隔（秒），默认 10 秒，可在设置中调整为 5/30/60 秒
+    @Published var autoSaveInterval: Int = 10
 
     static let autoSaveIntervalOptions = [5, 10, 30, 60]
 
@@ -131,8 +131,8 @@ final class AppModel: ObservableObject {
             displayName = settings["displayName"] ?? ""
             quickLinkHotkey = settings["quickLinkHotkey"] ?? "cmd+shift+k"
             backupDirectory = settings["backupDirectory"] ?? defaultBackupDirectory()
-            let interval = Int(settings["autoSaveInterval"] ?? "") ?? 5
-            autoSaveInterval = Self.autoSaveIntervalOptions.contains(interval) ? interval : 5
+            let interval = Int(settings["autoSaveInterval"] ?? "") ?? 10
+            autoSaveInterval = Self.autoSaveIntervalOptions.contains(interval) ? interval : 10
             let launchRaw = settings["quickLinkCategoryLaunch"] ?? "[]"
             if let data = launchRaw.data(using: .utf8), let list = try? JSONDecoder().decode([String].self, from: data) {
                 categoryLaunchGroups = Set(list)
@@ -218,7 +218,7 @@ final class AppModel: ObservableObject {
 
     /// 更新自动保存间隔并持久化到设置表
     func setAutoSaveInterval(_ seconds: Int) async {
-        let value = Self.autoSaveIntervalOptions.contains(seconds) ? seconds : 5
+        let value = Self.autoSaveIntervalOptions.contains(seconds) ? seconds : 10
         autoSaveInterval = value
         try? await repository.setSetting("autoSaveInterval", value: String(value))
     }

@@ -93,7 +93,7 @@ struct SettingsView: View {
                         .helloPointer()
                         .frame(maxWidth: 360)
                     }
-                    Text("工作日志与工作笔记在输入后按该间隔写入本地 SQLite；降低保存频率可减少磁盘写入与笔记搜索索引重建。切换日期、切换页面、切出笔记与退出前仍会立即保存，不会丢失已输入内容。")
+                    Text("工作日志与工作笔记在输入后按该间隔写入本地 SQLite；降低保存频率可减少磁盘写入与笔记搜索索引重建。切换页面时会在后台立即保存而不阻塞界面，退出前会等待保存完成，不会丢失已输入内容。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
