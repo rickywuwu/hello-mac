@@ -17,6 +17,8 @@ final class HelloMacTests: XCTestCase {
         XCTAssertEqual(cells.count, 42)
         XCTAssertEqual(cells.first?.key, "2026-11-30")
         XCTAssertEqual(TextUtilities.stripHTML("<p>你好<br>世界</p><p><strong>粗体</strong></p>"), "你好\n世界\n粗体")
+        XCTAssertEqual(TextUtilities.stripHTML("<P>A<BR />B</P><div>C&nbsp;D &amp; E</div>"), "A\nB\nC D & E")
+        XCTAssertEqual(TextUtilities.snippet("一二三四五\n六", length: 5), "一二三四五…")
         XCTAssertEqual(TextUtilities.extractAssetIDs(from: "<p><img src=\"hello-asset://a1\"><img src=\"hello-asset://a2\"></p>"), ["a1", "a2"])
         XCTAssertTrue(TextUtilities.isValidQuickLinkURL("https://github.com/rickywuwu/hello"))
         XCTAssertFalse(TextUtilities.isValidQuickLinkURL("javascript:alert(1)"))

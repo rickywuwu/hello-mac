@@ -154,38 +154,92 @@ public enum DateHelper {
 }
 
 public enum TextUtilities {
-    /// 将 HTML 转为纯文本摘要/搜索索引（单次扫描，避免长笔记保存时反复跑正则）
+    /// 将 HTML 转为纯文本摘要/搜索索引：按 UTF-8 字节单次扫描标签与实体，长笔记保存时比正则快数倍
     public static func stripHTML(_ html: String) -> String {
-        let blockTags: Set<String> = ["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote", "pre"]
-        var text = ""
-        text.reserveCapacity(html.count)
-        var index = html.startIndex
-        while index < html.endIndex {
-            let character = html[index]
-            if character == "<", let close = html[index...].firstIndex(of: ">") {
-                let inner = html[html.index(after: index)..<close]
-                let compactTag = inner.split(whereSeparator: { $0.isWhitespace }).joined().lowercased()
-                if compactTag == "br" || compactTag == "br/" {
-                    text.append("\n")
-                } else if compactTag.hasPrefix("/"), blockTags.contains(String(compactTag.dropFirst())) {
-                    text.append("\n")
+        let bytes = Array(html.utf8)
+        let count = bytes.count
+        var output: [UInt8] = []
+        output.reserveCapacity(count)
+
+        func isHTMLSpace(_ byte: UInt8) -> Bool {
+            byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D || byte == 0x0B || byte == 0x0C
+        }
+
+        /// 解码常见 HTML 实体；实体均为 ASCII，直接在字节流中匹配
+        func appendEntity(at index: inout Int) -> Bool {
+            func match(_ pattern: StaticString, replacement: [UInt8]) -> Bool {
+                let length = pattern.utf8CodeUnitCount
+                guard count - index >= length else { return false }
+                let start = pattern.utf8Start
+                for offset in 0..<length where bytes[index + offset] != start[offset] {
+                    return false
                 }
-                index = html.index(after: close)
+                output.append(contentsOf: replacement)
+                index += length
+                return true
+            }
+            if match("&nbsp;", replacement: [0x20]) { return true }
+            if match("&amp;", replacement: [0x26]) { return true }
+            if match("&lt;", replacement: [0x3C]) { return true }
+            if match("&gt;", replacement: [0x3E]) { return true }
+            if match("&quot;", replacement: [0x22]) { return true }
+            if match("&#39;", replacement: [0x27]) { return true }
+            return false
+        }
+
+        var index = 0
+        while index < count {
+            let byte = bytes[index]
+            if byte == 0x3C, let close = bytes[index...].firstIndex(of: 0x3E) {
+                // 解析标签：去除空白并转小写，仅处理换行类标签，其余标签直接丢弃
+                var name: [UInt8] = []
+                var cursor = index + 1
+                while cursor < close {
+                    let current = bytes[cursor]
+                    if !isHTMLSpace(current) {
+                        name.append(current >= 65 && current <= 90 ? current + 32 : current)
+                    }
+                    cursor += 1
+                }
+                if name == [0x62, 0x72] || name == [0x62, 0x72, 0x2F] {
+                    output.append(0x0A)
+                } else if name.first == 0x2F {
+                    let closing = Array(name.dropFirst())
+                    switch closing {
+                    case Array("p".utf8), Array("div".utf8), Array("li".utf8),
+                         Array("h1".utf8), Array("h2".utf8), Array("h3".utf8),
+                         Array("h4".utf8), Array("h5".utf8), Array("h6".utf8),
+                         Array("tr".utf8), Array("blockquote".utf8), Array("pre".utf8):
+                        output.append(0x0A)
+                    default:
+                        break
+                    }
+                }
+                index = close + 1
                 continue
             }
-            text.append(character)
-            index = html.index(after: index)
+            if byte == 0x26, appendEntity(at: &index) {
+                continue
+            }
+            output.append(byte)
+            index += 1
         }
-        let entities: [(String, String)] = [
-            ("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'")
-        ]
-        for (entity, value) in entities {
-            text = text.replacingOccurrences(of: entity, with: value)
-        }
+
         var lines: [String] = []
-        for line in text.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { lines.append(trimmed) }
+        var lineStart = 0
+        var cursor = 0
+        while cursor <= output.count {
+            if cursor == output.count || output[cursor] == 0x0A {
+                var start = lineStart
+                var end = cursor
+                while start < end, isHTMLSpace(output[start]) { start += 1 }
+                while end > start, isHTMLSpace(output[end - 1]) { end -= 1 }
+                if start < end, let line = String(bytes: output[start..<end], encoding: .utf8) {
+                    lines.append(line)
+                }
+                lineStart = cursor + 1
+            }
+            cursor += 1
         }
         return lines.joined(separator: "\n")
     }
