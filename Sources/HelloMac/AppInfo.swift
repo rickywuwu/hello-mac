@@ -6,7 +6,7 @@ enum AppInfo {
         if let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !value.isEmpty {
             return value
         }
-        return "0.1.0"
+        return "0.1.1"
     }()
 
     static let build: String = {
