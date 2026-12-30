@@ -10,6 +10,30 @@ final class HelloMacTests: XCTestCase {
         return (Repository(database: database), root)
     }
 
+    func testOperationLogAndNoteSnapshotStore() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hello-oplog-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteSnapshotStore(directoryURL: root.appendingPathComponent("snapshots", isDirectory: true))
+        let snapshot = "{\"type\":\"paragraph\",\"children\":[{\"text\":\"测试\"}]}"
+        await store.save(noteId: "note-1", revision: 3, snapshot: snapshot)
+        let loaded = await store.load(noteId: "note-1", revision: 3)
+        XCTAssertEqual(loaded, snapshot)
+        let stale = await store.load(noteId: "note-1", revision: 2)
+        XCTAssertNil(stale)
+        await store.remove(noteId: "note-1")
+        let removed = await store.load(noteId: "note-1", revision: 3)
+        XCTAssertNil(removed)
+
+        let logger = OperationLog(directoryURL: root.appendingPathComponent("logs", isDirectory: true))
+        logger.record(module: "测试", action: "慢操作", durationMs: 180, detail: "note=12345678")
+        logger.recordIfNeeded(module: "测试", action: "快速操作", durationMs: 10, thresholdMs: 120)
+        logger.flush()
+        let text = await logger.exportText()
+        XCTAssertTrue(text.contains("慢操作"))
+        XCTAssertTrue(text.contains("duration=180ms"))
+        XCTAssertFalse(text.contains("快速操作"))
+    }
+
     func testUtilitiesAndHTMLMarkdown() {
         XCTAssertEqual(DateHelper.addDays(1, to: "2026-12-31"), "2027-01-01")
         XCTAssertEqual(DateHelper.daysBetween("2026-12-28", "2027-01-02"), 5)

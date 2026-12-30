@@ -58,6 +58,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var pendingTheme = "light"
     private var isFlushing = false
     private var autoSaveInterval = 10
+    private var loadStartedAt: UInt64 = 0
 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?
@@ -110,12 +111,13 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         }
     }
 
-    func load(note: NoteDetail, theme: String) {
+    func load(note: NoteDetail, theme: String, snapshot: String? = nil) {
         currentNoteId = note.summary.id
         currentSessionId = UUID().uuidString
         revision = note.summary.revision
         pendingTheme = theme
-        let payload: [String: Any] = [
+        loadStartedAt = DispatchTime.now().uptimeNanoseconds
+        var payload: [String: Any] = [
             "noteId": note.summary.id,
             "sessionId": currentSessionId,
             "revision": note.summary.revision,
@@ -123,6 +125,9 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             "theme": theme,
             "autoSaveInterval": autoSaveInterval,
         ]
+        if let snapshot, !snapshot.isEmpty {
+            payload["snapshot"] = snapshot
+        }
         if ready {
             applyLoad(payload)
         } else {
@@ -134,6 +139,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         currentNoteId = nil
         currentSessionId = UUID().uuidString
         pendingLoad = nil
+        loadStartedAt = 0
     }
 
     private func applyLoad(_ payload: [String: Any]) {
@@ -144,6 +150,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             in: .page
         ) { [weak self] result in
             if case .failure(let error) = result {
+                OperationLog.shared.record(module: "笔记", action: "编辑器加载", error: error.localizedDescription)
                 self?.onBridgeError?("加载笔记内容失败：\(error.localizedDescription)")
             }
         }
@@ -263,6 +270,11 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             markReadyIfNeeded()
         case "loaded":
             let noteId = body["noteId"] as? String ?? ""
+            if loadStartedAt > 0 {
+                let durationMs = Int((DispatchTime.now().uptimeNanoseconds - loadStartedAt) / 1_000_000)
+                OperationLog.shared.recordIfNeeded(module: "笔记", action: "编辑器加载", durationMs: durationMs, detail: "note=\(String(noteId.prefix(8)))", thresholdMs: 120)
+                loadStartedAt = 0
+            }
             if noteId == currentNoteId { onLoaded?(noteId) }
         case "snapshot":
             guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String, let html = body["html"] as? String else { return }
@@ -270,6 +282,13 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             guard noteId == currentNoteId, sessionId == currentSessionId else { return }
             Task { [weak self] in
                 _ = await self?.saveSnapshot(noteId: noteId, sessionId: sessionId, seq: seq, html: html)
+            }
+        case "snapshotCache":
+            guard let noteId = body["noteId"] as? String, !noteId.isEmpty,
+                  let revision = (body["revision"] as? NSNumber)?.intValue,
+                  let snapshot = body["snapshot"] as? String, !snapshot.isEmpty else { return }
+            Task {
+                await NoteSnapshotStore.shared.save(noteId: noteId, revision: revision, snapshot: snapshot)
             }
         case "pasteImage":
             guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String,

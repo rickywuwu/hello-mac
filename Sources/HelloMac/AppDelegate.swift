@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
         } catch {
+            OperationLog.shared.record(module: "启动", action: "打开数据", error: error.localizedDescription)
             let alert = NSAlert()
             alert.alertStyle = .critical
             alert.messageText = "Hello 无法启动"
@@ -110,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        OperationLog.shared.record(module: "启动", action: "退出")
+        OperationLog.shared.flush()
         if let hideObserver {
             NotificationCenter.default.removeObserver(hideObserver)
         }

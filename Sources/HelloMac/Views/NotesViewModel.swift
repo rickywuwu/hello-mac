@@ -130,6 +130,7 @@ final class NotesViewModel: ObservableObject {
     }
 
     func refreshNotes(append: Bool = false) async {
+        let started = DispatchTime.now().uptimeNanoseconds
         if !append { loadingNotes = true }
         defer { loadingNotes = false }
         do {
@@ -143,7 +144,10 @@ final class NotesViewModel: ObservableObject {
                 let existing = Set(notes.map(\.id))
                 notes.append(contentsOf: more.filter { !existing.contains($0.id) })
             }
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.recordIfNeeded(module: "笔记", action: append ? "加载更多" : "加载列表", durationMs: durationMs, thresholdMs: 150)
         } catch {
+            OperationLog.shared.record(module: "笔记", action: append ? "加载更多" : "加载列表", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription)
             errorMessage = error.localizedDescription
         }
     }
@@ -193,6 +197,7 @@ final class NotesViewModel: ObservableObject {
     }
 
     private func performSelectNote(_ summary: NoteSummary, generation: Int) async {
+        let started = DispatchTime.now().uptimeNanoseconds
         guard generation == selectionGeneration else { return }
         if selectedNote?.summary.id == summary.id { return }
         loadingNote = true
@@ -232,6 +237,8 @@ final class NotesViewModel: ObservableObject {
                 detail = loaded
             }
             guard generation == selectionGeneration else { return }
+            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision)
+            guard generation == selectionGeneration else { return }
             storeDetail(detail)
             selectedNote = detail
             title = detail.summary.title
@@ -240,9 +247,18 @@ final class NotesViewModel: ObservableObject {
             conflictMessage = nil
             saveStatus = "已打开"
             saveState = "saved"
-            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light")
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.recordIfNeeded(
+                module: "笔记",
+                action: "打开",
+                durationMs: durationMs,
+                detail: "note=\(String(detail.summary.id.prefix(8))) cache=\(cached != nil ? "yes" : "no") snapshot=\(snapshot != nil ? "yes" : "no")",
+                thresholdMs: 150
+            )
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: snapshot)
         } catch {
             guard generation == selectionGeneration else { return }
+            OperationLog.shared.record(module: "笔记", action: "打开", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription, detail: "note=\(String(summary.id.prefix(8)))")
             errorMessage = error.localizedDescription
         }
     }
@@ -274,6 +290,8 @@ final class NotesViewModel: ObservableObject {
             selectedTagId = nil
             await refreshNotes()
             guard generation == selectionGeneration else { return }
+            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision)
+            guard generation == selectionGeneration else { return }
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId
@@ -281,9 +299,10 @@ final class NotesViewModel: ObservableObject {
             conflictMessage = nil
             saveStatus = "已打开"
             saveState = "saved"
-            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light")
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: snapshot)
         } catch {
             guard generation == selectionGeneration else { return }
+            OperationLog.shared.record(module: "笔记", action: "定位打开", error: error.localizedDescription, detail: "note=\(String(id.prefix(8)))")
             errorMessage = error.localizedDescription
         }
     }
@@ -312,6 +331,7 @@ final class NotesViewModel: ObservableObject {
         do {
             try await model.deleteNote(id)
             removeCachedDetail(id)
+            await NoteSnapshotStore.shared.remove(noteId: id)
             selectedNote = nil
             editor.unload()
             title = ""
@@ -350,6 +370,7 @@ final class NotesViewModel: ObservableObject {
             || current.summary.folderId != selectedFolderId
             || currentTagIDs != selectedTagIds
         guard changed else { return }
+        let started = DispatchTime.now().uptimeNanoseconds
         do {
             saveState = "saving"
             saveStatus = "正在保存…"
@@ -366,11 +387,14 @@ final class NotesViewModel: ObservableObject {
             saveState = "saved"
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
             updateSummary(saved.summary)
+            OperationLog.shared.recordIfNeeded(module: "笔记", action: "保存标题与标签", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), detail: "note=\(String(current.summary.id.prefix(8)))", thresholdMs: 250)
         } catch is SaveConflictError {
+            OperationLog.shared.record(module: "笔记", action: "保存标题与标签", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: "内容冲突", detail: "note=\(String(current.summary.id.prefix(8)))")
             saveState = "error"
             saveStatus = "内容已更新"
             conflictMessage = "笔记已在其他窗口更新。"
         } catch {
+            OperationLog.shared.record(module: "笔记", action: "保存标题与标签", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription, detail: "note=\(String(current.summary.id.prefix(8)))")
             saveState = "error"
             saveStatus = "保存失败"
             errorMessage = error.localizedDescription
@@ -398,6 +422,7 @@ final class NotesViewModel: ObservableObject {
         guard selectedNote?.summary.id == noteId else {
             return EditorSaveResult(ok: false, revision: nil, error: "笔记已切换", isConflict: false)
         }
+        let started = DispatchTime.now().uptimeNanoseconds
         saveState = "saving"
         saveStatus = "正在保存…"
         do {
@@ -414,13 +439,16 @@ final class NotesViewModel: ObservableObject {
             updateSummary(saved.summary)
             saveState = "saved"
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
+            OperationLog.shared.recordIfNeeded(module: "笔记", action: "保存正文", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), detail: "note=\(String(noteId.prefix(8)))", thresholdMs: 300)
             return EditorSaveResult(ok: true, revision: saved.summary.revision, error: nil, isConflict: false)
         } catch is SaveConflictError {
+            OperationLog.shared.record(module: "笔记", action: "保存正文", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: "内容冲突", detail: "note=\(String(noteId.prefix(8)))")
             saveState = "error"
             saveStatus = "内容已更新"
             conflictMessage = "笔记已在其他窗口更新，草稿仍保留在编辑器中。"
             return EditorSaveResult(ok: false, revision: nil, error: "内容已更新", isConflict: true)
         } catch {
+            OperationLog.shared.record(module: "笔记", action: "保存正文", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription, detail: "note=\(String(noteId.prefix(8)))")
             saveState = "error"
             saveStatus = "保存失败"
             errorMessage = error.localizedDescription
@@ -441,6 +469,7 @@ final class NotesViewModel: ObservableObject {
             await selectNote(created.summary)
             model.showToast("已另存为副本")
         } catch {
+            OperationLog.shared.record(module: "笔记", action: "另存为副本", error: error.localizedDescription)
             errorMessage = error.localizedDescription
         }
     }
@@ -451,11 +480,12 @@ final class NotesViewModel: ObservableObject {
         selectedNote = nil
         if let detail = try? await model.repository.getNote(id: id) {
             storeDetail(detail)
+            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision)
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId
             selectedTagIds = Set(detail.summary.tags.map(\.id))
-            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light")
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: snapshot)
             saveStatus = "已重新载入"
             saveState = "saved"
         }

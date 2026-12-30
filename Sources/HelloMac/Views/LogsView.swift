@@ -634,6 +634,7 @@ struct LogsView: View {
                 saveState = "idle"
             }
         } catch {
+            OperationLog.shared.record(module: "日志", action: "读取日志", error: error.localizedDescription)
             saveStatus = "读取失败"
             saveState = "error"
         }
@@ -666,11 +667,13 @@ struct LogsView: View {
             }
             return true
         } catch let conflict as SaveConflictError {
+            OperationLog.shared.record(module: "日志", action: "保存日志", error: "内容冲突", detail: "date=\(date)")
             saveStatus = "内容已更新"
             saveState = "error"
             conflictRevision = conflict.currentRevision
             return false
         } catch {
+            OperationLog.shared.record(module: "日志", action: "保存日志", error: error.localizedDescription, detail: "date=\(date)")
             saveStatus = "保存失败"
             saveState = "error"
             model.showToast("保存失败：\(error.localizedDescription)")

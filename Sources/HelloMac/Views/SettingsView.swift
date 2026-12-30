@@ -176,6 +176,13 @@ struct SettingsView: View {
                         .helloPointer()
                         .disabled(busy)
                         Button {
+                            Task { await exportOperationLog() }
+                        } label: {
+                            Label("导出运行记录", systemImage: "list.bullet.rectangle")
+                        }
+                        .helloPointer()
+                        .disabled(busy)
+                        Button {
                             chooseRestoreFolder()
                         } label: {
                             Label("导入恢复", systemImage: "arrow.counterclockwise")
@@ -192,7 +199,7 @@ struct SettingsView: View {
                             .foregroundStyle(helloSecondary)
                             .textSelection(.enabled)
                     }
-                    Text("完整备份可恢复全部数据；导出文档适合阅读归档。恢复前会自动备份当前数据。")
+                    Text("完整备份可恢复全部数据；导出文档适合阅读归档；运行记录只包含异常与慢操作耗时，不含笔记正文。恢复前会自动备份当前数据。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
@@ -406,6 +413,27 @@ struct SettingsView: View {
             statusText = "文档已导出：\(folder.path)"
             model.showToast("文档已导出")
         } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func exportOperationLog() async {
+        busy = true
+        statusText = ""
+        defer { busy = false }
+        let content = await OperationLog.shared.exportText()
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let root = URL(fileURLWithPath: model.backupDirectory, isDirectory: true)
+        let url = root.appendingPathComponent("运行记录-\(formatter.string(from: Date())).txt")
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            statusText = "运行记录已导出：\(url.path)"
+            model.showToast("运行记录已导出")
+        } catch {
+            OperationLog.shared.record(module: "备份", action: "导出运行记录", error: error.localizedDescription)
             errorMessage = error.localizedDescription
         }
     }

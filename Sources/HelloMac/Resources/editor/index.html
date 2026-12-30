@@ -408,15 +408,19 @@
         if (scrollEl) scrollEl.scrollTop = 0;
       }
 
-      function cacheEditorSnapshot(noteId, revision) {
+      function cacheEditorSnapshot(noteId, revision, notifyNative = true) {
         if (!noteId || !editor || !revision) return;
         try {
-          const nodes = JSON.parse(JSON.stringify(editor.children));
+          const raw = JSON.stringify(editor.children);
+          const nodes = JSON.parse(raw);
           snapshotCache.delete(noteId);
           snapshotCache.set(noteId, { revision, nodes });
           while (snapshotCache.size > snapshotCacheLimit) {
             const oldest = snapshotCache.keys().next().value;
             snapshotCache.delete(oldest);
+          }
+          if (notifyNative && raw.length <= 1500000) {
+            post({ type: 'snapshotCache', noteId, revision, snapshot: raw });
           }
         } catch (error) {
           console.error('cache snapshot failed', error);
@@ -699,11 +703,27 @@
             const normalizedHtml = normalizeLongParagraphs(rawHtml);
             resetEditorChrome();
             const cached = state.noteId ? snapshotCache.get(state.noteId) : null;
+            let restoredFromNative = false;
             if (cached && cached.revision === state.revision && normalizedHtml === rawHtml) {
               applyCachedSnapshot(cached.nodes);
-            } else {
+            } else if (payload.snapshot && typeof payload.snapshot === 'string') {
+              try {
+                const nodes = JSON.parse(payload.snapshot);
+                applyCachedSnapshot(nodes);
+                snapshotCache.delete(state.noteId);
+                snapshotCache.set(state.noteId, { revision: state.revision, nodes });
+                while (snapshotCache.size > snapshotCacheLimit) {
+                  const oldest = snapshotCache.keys().next().value;
+                  snapshotCache.delete(oldest);
+                }
+                restoredFromNative = true;
+              } catch (error) {
+                console.error('restore snapshot failed', error);
+              }
+            }
+            if (!restoredFromNative && !(cached && cached.revision === state.revision && normalizedHtml === rawHtml)) {
               setEditorHtml(normalizedHtml);
-              cacheEditorSnapshot(state.noteId, state.revision);
+              cacheEditorSnapshot(state.noteId, state.revision, true);
             }
             applyTheme(payload.theme);
             setTimeout(() => {
@@ -733,7 +753,7 @@
               if (state.seq <= state.savedSeq) {
                 state.dirty = false;
                 stopSaveTimer();
-                cacheEditorSnapshot(state.noteId, state.revision);
+                cacheEditorSnapshot(state.noteId, state.revision, true);
               }
             }
           },

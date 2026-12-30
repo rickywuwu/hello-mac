@@ -80,6 +80,7 @@ final class AppModel: ObservableObject {
     var onDataChanged: (() -> Void)?
 
     private var toastToken = 0
+    private var hasCompletedInitialDataLoad = false
 
     init(database: Database) {
         self.database = database
@@ -91,10 +92,17 @@ final class AppModel: ObservableObject {
     }
 
     func bootstrap() async {
+        let started = DispatchTime.now().uptimeNanoseconds
         await reloadSettings()
+        let settingsDone = DispatchTime.now().uptimeNanoseconds
         await reloadAllData()
         applyTheme()
         notificationPermissionCheck()
+        let finished = DispatchTime.now().uptimeNanoseconds
+        let totalMs = Int((finished - started) / 1_000_000)
+        let settingsMs = Int((settingsDone - started) / 1_000_000)
+        let dataMs = Int((finished - settingsDone) / 1_000_000)
+        OperationLog.shared.record(module: "启动", action: "完成", durationMs: totalMs, detail: "settings=\(settingsMs)ms data=\(dataMs)ms")
     }
 
     private func notificationPermissionCheck() {
@@ -102,6 +110,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadAllData() async {
+        let started = DispatchTime.now().uptimeNanoseconds
         do {
             async let logsTask = repository.listLogSummaries()
             async let foldersTask = repository.listFolders()
@@ -117,9 +126,19 @@ final class AppModel: ObservableObject {
             todoCompletions = try await completionsTask
             events = try await eventsTask
             quickLinks = try await quickLinksTask
-            dataVersion += 1
+            // 首次启动由各页面自行完成首次加载，不再递增版本触发笔记页重复重载
+            let shouldNotify = hasCompletedInitialDataLoad
+            hasCompletedInitialDataLoad = true
+            if shouldNotify {
+                dataVersion += 1
+            }
             onDataChanged?()
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.recordIfNeeded(module: "数据", action: "加载全部", durationMs: durationMs, thresholdMs: 150)
         } catch {
+            hasCompletedInitialDataLoad = true
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.record(module: "数据", action: "加载全部", durationMs: durationMs, error: error.localizedDescription)
             fatalError = error.localizedDescription
         }
     }
@@ -140,6 +159,7 @@ final class AppModel: ObservableObject {
                 categoryLaunchGroups = []
             }
         } catch {
+            OperationLog.shared.record(module: "设置", action: "读取设置", error: error.localizedDescription)
             showToast("读取设置失败")
         }
     }
@@ -434,33 +454,59 @@ final class AppModel: ObservableObject {
     // MARK: - 备份导出
 
     func exportFullBackup() async throws -> URL {
-        if let flush = flushActiveEditor {
-            _ = await flush()
+        let started = DispatchTime.now().uptimeNanoseconds
+        do {
+            if let flush = flushActiveEditor {
+                _ = await flush()
+            }
+            let url = try await BackupService.exportSnapshot(repository: repository, to: URL(fileURLWithPath: backupDirectory, isDirectory: true))
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.recordIfNeeded(module: "备份", action: "导出完整备份", durationMs: durationMs, thresholdMs: 300)
+            return url
+        } catch {
+            OperationLog.shared.record(module: "备份", action: "导出完整备份", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription)
+            throw error
         }
-        return try await BackupService.exportSnapshot(repository: repository, to: URL(fileURLWithPath: backupDirectory, isDirectory: true))
     }
 
     func exportMarkdownArchive() async throws -> URL {
-        if let flush = flushActiveEditor {
-            _ = await flush()
+        let started = DispatchTime.now().uptimeNanoseconds
+        do {
+            if let flush = flushActiveEditor {
+                _ = await flush()
+            }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            let root = URL(fileURLWithPath: backupDirectory, isDirectory: true)
+                .appendingPathComponent("导出文档-\(formatter.string(from: Date()))", isDirectory: true)
+            _ = try await MarkdownExporter.exportToDirectory(repository: repository, directory: root)
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.recordIfNeeded(module: "备份", action: "导出文档", durationMs: durationMs, thresholdMs: 300)
+            return root
+        } catch {
+            OperationLog.shared.record(module: "备份", action: "导出文档", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription)
+            throw error
         }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let root = URL(fileURLWithPath: backupDirectory, isDirectory: true)
-            .appendingPathComponent("导出文档-\(formatter.string(from: Date()))", isDirectory: true)
-        _ = try await MarkdownExporter.exportToDirectory(repository: repository, directory: root)
-        return root
     }
 
     func restoreBackup(from folder: URL) async throws -> BackupManifest {
-        if let flush = flushActiveEditor {
-            _ = await flush()
+        let started = DispatchTime.now().uptimeNanoseconds
+        do {
+            if let flush = flushActiveEditor {
+                _ = await flush()
+            }
+            let manifest = try await BackupService.restoreBackup(repository: repository, from: folder)
+            await NoteSnapshotStore.shared.removeAll()
+            await reloadSettings()
+            await reloadAllData()
+            applyTheme()
+            let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
+            OperationLog.shared.recordIfNeeded(module: "备份", action: "恢复备份", durationMs: durationMs, detail: "notes=\(manifest.notes) logs=\(manifest.logs)", thresholdMs: 300)
+            return manifest
+        } catch {
+            OperationLog.shared.record(module: "备份", action: "恢复备份", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription)
+            throw error
         }
-        let manifest = try await BackupService.restoreBackup(repository: repository, from: folder)
-        await reloadSettings()
-        await reloadAllData()
-        applyTheme()
-        return manifest
     }
 }
