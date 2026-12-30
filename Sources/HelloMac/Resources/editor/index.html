@@ -300,6 +300,9 @@
       let saveTimer = null;
       let autoSaveIntervalMs = 10000;
       let activeBlock = null;
+      // 当前会话中已加载笔记的 Slate 节点快照，切回已访问笔记时避免重新解析 HTML
+      const snapshotCache = new Map();
+      const snapshotCacheLimit = 16;
 
       function post(message) {
         try {
@@ -353,7 +356,82 @@
 
       function applyTheme(theme) {
         const mode = theme === 'dark' ? 'dark' : 'light';
+        if (document.documentElement.dataset.theme === mode) return;
         document.documentElement.dataset.theme = mode;
+      }
+
+      // 切换笔记时直接替换 Slate 节点，避免 wangEditor 逐节点删除旧长文档造成长时间卡顿
+      function setEditorHtml(html) {
+        if (!editor) return;
+        try {
+          if (typeof editor.deselect === 'function') editor.deselect();
+          if (typeof editor.blur === 'function') editor.blur();
+          const selection = window.getSelection();
+          if (selection && selection.rangeCount > 0) selection.removeAllRanges();
+        } catch (error) {
+          console.error('clear selection failed', error);
+        }
+        if (Array.isArray(editor.children) && typeof editor.updateView === 'function') {
+          try {
+            editor.children = [{ type: 'paragraph', children: [{ text: '' }] }];
+            editor.selection = null;
+            editor.operations = [];
+            if (editor.history) {
+              editor.history.undos = [];
+              editor.history.redos = [];
+            }
+            editor.updateView();
+            // 把 wangEditor 记忆的选区重置到新空段落，避免旧笔记的选区路径在 setHtml 时失效
+            if (typeof editor.select === 'function') {
+              const startPoint = { path: [0, 0], offset: 0 };
+              editor.select({ anchor: startPoint, focus: startPoint });
+              if (typeof editor.onChange === 'function') editor.onChange();
+            }
+            editor.setHtml(html);
+            if (editor.history) {
+              editor.history.undos = [];
+              editor.history.redos = [];
+            }
+            return;
+          } catch (error) {
+            console.error('fast setHtml failed', error);
+          }
+        }
+        editor.setHtml(html);
+      }
+
+      function resetEditorChrome() {
+        hideInsertMenu();
+        const toolbarEl = document.getElementById('toolbar');
+        if (toolbarEl) toolbarEl.classList.remove('visible');
+        const scrollEl = document.getElementById('editor-scroll');
+        if (scrollEl) scrollEl.scrollTop = 0;
+      }
+
+      function cacheEditorSnapshot(noteId, revision) {
+        if (!noteId || !editor || !revision) return;
+        try {
+          const nodes = JSON.parse(JSON.stringify(editor.children));
+          snapshotCache.delete(noteId);
+          snapshotCache.set(noteId, { revision, nodes });
+          while (snapshotCache.size > snapshotCacheLimit) {
+            const oldest = snapshotCache.keys().next().value;
+            snapshotCache.delete(oldest);
+          }
+        } catch (error) {
+          console.error('cache snapshot failed', error);
+        }
+      }
+
+      function applyCachedSnapshot(nodes) {
+        const cloned = typeof structuredClone === 'function' ? structuredClone(nodes) : JSON.parse(JSON.stringify(nodes));
+        editor.children = cloned;
+        editor.selection = null;
+        if (editor.history) {
+          editor.history.undos = [];
+          editor.history.redos = [];
+        }
+        editor.updateView();
       }
 
       // 方案 A：单段超过 2,000 字时按句末标点拆分为多个段落，避免单段超大文本布局卡顿。
@@ -390,9 +468,14 @@
           .replace(/"/g, '&quot;');
       }
 
+      // 只有存在超长连续纯文本时才需要 DOM 解析，普通笔记直接跳过
+      const LONG_PLAIN_TEXT_RUN = />[^<]{2001,}(?:<|$)/;
+
       function normalizeLongParagraphs(html) {
         try {
           const source = String(html || '');
+          if (source.length <= MAX_PARAGRAPH_LENGTH) return source;
+          if (!LONG_PLAIN_TEXT_RUN.test(source)) return source;
           const parser = new DOMParser();
           const doc = parser.parseFromString('<div id="hello-normalize-root">' + source + '</div>', 'text/html');
           const root = doc.getElementById('hello-normalize-root');
@@ -614,7 +697,14 @@
             inLoad = true;
             const rawHtml = payload.html || '<p><br></p>';
             const normalizedHtml = normalizeLongParagraphs(rawHtml);
-            editor.setHtml(normalizedHtml);
+            resetEditorChrome();
+            const cached = state.noteId ? snapshotCache.get(state.noteId) : null;
+            if (cached && cached.revision === state.revision && normalizedHtml === rawHtml) {
+              applyCachedSnapshot(cached.nodes);
+            } else {
+              setEditorHtml(normalizedHtml);
+              cacheEditorSnapshot(state.noteId, state.revision);
+            }
             applyTheme(payload.theme);
             setTimeout(() => {
               inLoad = false;
@@ -643,6 +733,7 @@
               if (state.seq <= state.savedSeq) {
                 state.dirty = false;
                 stopSaveTimer();
+                cacheEditorSnapshot(state.noteId, state.revision);
               }
             }
           },

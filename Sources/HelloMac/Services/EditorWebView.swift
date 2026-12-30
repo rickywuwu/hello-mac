@@ -137,9 +137,13 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     private func applyLoad(_ payload: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.load(\(json));") { [weak self] _, error in
-            if let error {
+        webView.callAsyncJavaScript(
+            "if (window.HelloEditor) { window.HelloEditor.load(payload); }",
+            arguments: ["payload": payload],
+            in: nil,
+            in: .page
+        ) { [weak self] result in
+            if case .failure(let error) = result {
                 self?.onBridgeError?("加载笔记内容失败：\(error.localizedDescription)")
             }
         }

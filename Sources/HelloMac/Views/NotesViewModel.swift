@@ -26,7 +26,13 @@ final class NotesViewModel: ObservableObject {
 
     private var searchTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
+    private var selectionTask: Task<Void, Never>?
+    private var selectionGeneration = 0
+    private var lastSelectionRequestAt = Date.distantPast
     private var loaded = false
+    private var detailCache: [String: NoteDetail] = [:]
+    private var detailCacheOrder: [String] = []
+    private let detailCacheLimit = 8
 
     init(model: AppModel) {
         self.model = model
@@ -61,12 +67,53 @@ final class NotesViewModel: ObservableObject {
     func reloadAfterDataChange() async {
         selectedNote = nil
         editor.unload()
+        clearDetailCache()
         title = ""
         selectedFolderId = nil
         selectedTagIds = []
         conflictMessage = nil
         await refreshNotes()
         if let first = notes.first { await selectNote(first) }
+    }
+
+    private func cachedDetail(for id: String) -> NoteDetail? {
+        guard let detail = detailCache[id] else { return nil }
+        detailCacheOrder.removeAll { $0 == id }
+        detailCacheOrder.append(id)
+        return detail
+    }
+
+    private func storeDetail(_ detail: NoteDetail) {
+        let id = detail.summary.id
+        let htmlBytes = detail.html.utf8.count
+        guard htmlBytes <= 4 * 1024 * 1024 else {
+            removeCachedDetail(id)
+            return
+        }
+        detailCache[id] = detail
+        detailCacheOrder.removeAll { $0 == id }
+        detailCacheOrder.append(id)
+        while detailCacheOrder.count > detailCacheLimit {
+            let evicted = detailCacheOrder.removeFirst()
+            detailCache.removeValue(forKey: evicted)
+        }
+        var totalBytes = detailCache.values.reduce(0) { $0 + $1.html.utf8.count }
+        while totalBytes > 8 * 1024 * 1024, detailCacheOrder.count > 1 {
+            let evicted = detailCacheOrder.removeFirst()
+            if let removed = detailCache.removeValue(forKey: evicted) {
+                totalBytes -= removed.html.utf8.count
+            }
+        }
+    }
+
+    private func removeCachedDetail(_ id: String) {
+        detailCache.removeValue(forKey: id)
+        detailCacheOrder.removeAll { $0 == id }
+    }
+
+    private func clearDetailCache() {
+        detailCache.removeAll()
+        detailCacheOrder.removeAll()
     }
 
     func applyTheme() {
@@ -117,16 +164,75 @@ final class NotesViewModel: ObservableObject {
     }
 
     func selectNote(_ summary: NoteSummary) async {
+        if selectedNote?.summary.id == summary.id {
+            // 点回当前笔记时取消尚未完成的切换请求
+            selectionGeneration += 1
+            loadingNote = false
+            return
+        }
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        let now = Date()
+        let isRapid = now.timeIntervalSince(lastSelectionRequestAt) < 0.22
+        lastSelectionRequestAt = now
+        if isRapid {
+            // 快速连续切换时稍作等待，若又点了别的笔记则跳过当前中间请求
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            guard generation == selectionGeneration else { return }
+        }
+        if let previous = selectionTask {
+            _ = await previous.value
+        }
+        guard generation == selectionGeneration else { return }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performSelectNote(summary, generation: generation)
+        }
+        selectionTask = task
+        await task.value
+    }
+
+    private func performSelectNote(_ summary: NoteSummary, generation: Int) async {
+        guard generation == selectionGeneration else { return }
         if selectedNote?.summary.id == summary.id { return }
-        guard await flushAll() else { return }
         loadingNote = true
-        defer { loadingNote = false }
-        do {
-            guard let detail = try await model.repository.getNote(id: summary.id) else {
-                errorMessage = "笔记不存在或已被删除"
-                await refreshNotes()
-                return
+        defer {
+            if generation == selectionGeneration {
+                loadingNote = false
             }
+        }
+        let cached = cachedDetail(for: summary.id)
+        var fetchTask: Task<NoteDetail?, Error>?
+        if cached == nil {
+            let repository = model.repository
+            let noteID = summary.id
+            // 与旧笔记 flush 并行读取下一条笔记，减少切换等待
+            fetchTask = Task { try await repository.getNote(id: noteID) }
+        }
+        guard await flushAll() else {
+            fetchTask?.cancel()
+            return
+        }
+        guard generation == selectionGeneration else {
+            fetchTask?.cancel()
+            return
+        }
+        do {
+            let detail: NoteDetail
+            if let cached {
+                detail = cached
+            } else {
+                guard let loaded = try await fetchTask?.value else {
+                    if generation == selectionGeneration {
+                        errorMessage = "笔记不存在或已被删除"
+                        await refreshNotes()
+                    }
+                    return
+                }
+                detail = loaded
+            }
+            guard generation == selectionGeneration else { return }
+            storeDetail(detail)
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId
@@ -136,22 +242,38 @@ final class NotesViewModel: ObservableObject {
             saveState = "saved"
             editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light")
         } catch {
+            guard generation == selectionGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     func openNote(id: String) async {
+        selectionGeneration += 1
+        let generation = selectionGeneration
+        if let previous = selectionTask {
+            _ = await previous.value
+        }
+        guard generation == selectionGeneration else { return }
         guard await flushAll() else { return }
+        guard generation == selectionGeneration else { return }
         do {
-            guard let detail = try await model.repository.getNote(id: id) else {
-                errorMessage = "笔记不存在或已被删除"
-                return
+            let detail: NoteDetail
+            if let cached = cachedDetail(for: id) {
+                detail = cached
+            } else {
+                guard let loaded = try await model.repository.getNote(id: id) else {
+                    errorMessage = "笔记不存在或已被删除"
+                    return
+                }
+                detail = loaded
+                storeDetail(detail)
             }
             if selectedNote?.summary.id == id { return }
             query = ""
             folderFilter = .all
             selectedTagId = nil
             await refreshNotes()
+            guard generation == selectionGeneration else { return }
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId
@@ -161,6 +283,7 @@ final class NotesViewModel: ObservableObject {
             saveState = "saved"
             editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light")
         } catch {
+            guard generation == selectionGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -174,6 +297,7 @@ final class NotesViewModel: ObservableObject {
         }
         do {
             let created = try await model.createNote(title: "", folderId: folderId, tagIds: [])
+            storeDetail(created)
             await refreshNotes()
             selectedNote = nil
             await selectNote(created.summary)
@@ -187,6 +311,7 @@ final class NotesViewModel: ObservableObject {
         let id = note.summary.id
         do {
             try await model.deleteNote(id)
+            removeCachedDetail(id)
             selectedNote = nil
             editor.unload()
             title = ""
@@ -237,6 +362,7 @@ final class NotesViewModel: ObservableObject {
                 expectedRevision: current.summary.revision
             )
             selectedNote = saved
+            storeDetail(saved)
             saveState = "saved"
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
             updateSummary(saved.summary)
@@ -284,6 +410,7 @@ final class NotesViewModel: ObservableObject {
                 expectedRevision: expectedRevision
             )
             selectedNote = saved
+            storeDetail(saved)
             updateSummary(saved.summary)
             saveState = "saved"
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
@@ -307,6 +434,7 @@ final class NotesViewModel: ObservableObject {
         do {
             let copyTitle = current.summary.displayTitle + " 副本"
             let created = try await model.createNote(title: copyTitle, folderId: selectedFolderId, tagIds: Array(selectedTagIds), html: html)
+            storeDetail(created)
             conflictMessage = nil
             await refreshNotes()
             selectedNote = nil
@@ -322,6 +450,7 @@ final class NotesViewModel: ObservableObject {
         conflictMessage = nil
         selectedNote = nil
         if let detail = try? await model.repository.getNote(id: id) {
+            storeDetail(detail)
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId
