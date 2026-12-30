@@ -172,6 +172,58 @@ final class QuickLinkPanelModel: ObservableObject {
         selectedIndex = max(0, min(results.count - 1, selectedIndex + delta))
     }
 
+    /// 网格区固定列数，与面板内 7 列磁贴布局一致
+    let gridColumns = 7
+
+    private var gridCount: Int {
+        results.prefix { $0.kind == .website || $0.kind == .category }.count
+    }
+
+    /// 支持网格与列表区域的方向键导航：
+    /// - 网格内左右移动同列、上下移动整行；最后一行向下进入列表
+    /// - 列表中上下/左右移动相邻结果；首项向上返回网格最后一项
+    func move(_ key: KeyboardNavigationKey) {
+        guard !results.isEmpty else {
+            selectedIndex = 0
+            return
+        }
+        let index = max(0, min(results.count - 1, selectedIndex))
+        let lineCount = gridCount
+
+        if index < lineCount {
+            let column = index % gridColumns
+            switch key {
+            case .left:
+                if column > 0 { selectedIndex = index - 1 }
+            case .right:
+                if column + 1 < gridColumns && index + 1 < lineCount { selectedIndex = index + 1 }
+            case .up:
+                if index - gridColumns >= 0 { selectedIndex = index - gridColumns }
+            case .down:
+                if index + gridColumns < lineCount {
+                    selectedIndex = index + gridColumns
+                } else if lineCount < results.count {
+                    selectedIndex = lineCount
+                }
+            case .enter:
+                break
+            }
+        } else {
+            switch key {
+            case .up, .left:
+                if index > lineCount {
+                    selectedIndex = index - 1
+                } else if lineCount > 0 {
+                    selectedIndex = lineCount - 1
+                }
+            case .down, .right:
+                if index + 1 < results.count { selectedIndex = index + 1 }
+            case .enter:
+                break
+            }
+        }
+    }
+
     func selectedResult() -> QuickResult? {
         guard !results.isEmpty else { return nil }
         let index = max(0, min(results.count - 1, selectedIndex))
@@ -248,7 +300,7 @@ struct QuickLinkPanelView: View {
                         VStack(alignment: .leading, spacing: 14) {
                             if !gridResults.isEmpty {
                                 sectionTitle(model.query.isEmpty ? "网页快开" : "网站与分类")
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 94), spacing: 8)], spacing: 8) {
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: model.gridColumns), spacing: 8) {
                                     ForEach(gridResults) { result in
                                         resultTile(result)
                                     }
@@ -276,7 +328,7 @@ struct QuickLinkPanelView: View {
 
             Rectangle().fill(helloBorder).frame(height: 1)
             HStack(spacing: 10) {
-                Text("↑↓ 选择 · ↩ 打开 · Esc 取消")
+                Text("↑↓←→ 选择 · ↩ 打开 · Esc 取消")
                     .font(.system(size: 11))
                     .foregroundStyle(helloSecondary)
                 Spacer()
@@ -525,10 +577,16 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
                     return nil
                 }
             case 126: // Up
-                self.model.moveSelection(-1)
+                self.model.move(.up)
                 return nil
             case 125: // Down
-                self.model.moveSelection(1)
+                self.model.move(.down)
+                return nil
+            case 123: // Left
+                self.model.move(.left)
+                return nil
+            case 124: // Right
+                self.model.move(.right)
                 return nil
             default:
                 break

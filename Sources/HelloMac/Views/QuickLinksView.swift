@@ -5,6 +5,7 @@ struct QuickLinksView: View {
     @EnvironmentObject var model: AppModel
     @State private var query = ""
     @State private var selectedCategory = "__all__"
+    @State private var selectedLinkId: String?
     @State private var editingLink: QuickLink?
     @State private var isCreating = false
     @State private var deleteTarget: QuickLink?
@@ -52,6 +53,11 @@ struct QuickLinksView: View {
             }
         }
         .background(helloCanvas)
+        .onAppear { syncSelection() }
+        .onChange(of: query) { _ in syncSelection() }
+        .onChange(of: selectedCategory) { _ in syncSelection() }
+        .onChange(of: model.quickLinks.map(\.id)) { _ in syncSelection() }
+        .keyboardNavigation(handleKey)
         .sheet(isPresented: $isCreating) {
             QuickLinkEditorSheet(link: nil, defaultGroup: selectedGroupName ?? "") { link in
                 Task {
@@ -171,8 +177,8 @@ struct QuickLinksView: View {
             .frame(maxWidth: 360)
             Spacer()
             HStack(spacing: 5) {
-                Image(systemName: "magnifyingglass")
-                Text("全局快速打开 \(HotKeyOption.option(for: model.quickLinkHotkey).label) · 可搜索日志、待办、笔记、网站")
+                Image(systemName: "keyboard")
+                Text("↑↓←→ 选择 · ↩ 打开 · 全局快速打开 \(HotKeyOption.option(for: model.quickLinkHotkey).label)")
             }
             .font(.system(size: 11.5))
             .foregroundStyle(helloSecondary)
@@ -193,25 +199,34 @@ struct QuickLinksView: View {
             )
             .background(helloCanvas)
         } else {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, link in
-                        row(link)
-                        if index < filtered.count - 1 {
-                            Rectangle().fill(helloBorder).frame(height: 1).padding(.leading, 62)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(filtered.enumerated()), id: \.element.id) { index, link in
+                            row(link)
+                            if index < filtered.count - 1 {
+                                Rectangle().fill(helloBorder).frame(height: 1).padding(.leading, 62)
+                            }
                         }
                     }
+                    .background(helloSurface, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
+                    .padding(18)
                 }
-                .background(helloSurface, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
-                .padding(18)
+                .background(helloCanvas)
+                .onChange(of: selectedLinkId) { id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.12)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
             }
-            .background(helloCanvas)
         }
     }
 
     private func row(_ link: QuickLink) -> some View {
-        HStack(spacing: 12) {
+        let selected = selectedLinkId == link.id
+        return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 9)
                     .fill(iconColor(for: link.name))
@@ -293,6 +308,55 @@ struct QuickLinksView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .background(selected ? helloAccentSoft.opacity(0.75) : Color.clear)
+        .contentShape(Rectangle())
+        .id(link.id)
+        .onTapGesture {
+            selectedLinkId = link.id
+        }
+        .onTapGesture(count: 2) {
+            open(link)
+        }
+    }
+
+    private func syncSelection() {
+        let ids = Set(filtered.map(\.id))
+        if let current = selectedLinkId, ids.contains(current) { return }
+        selectedLinkId = filtered.first?.id
+    }
+
+    private func handleKey(_ key: KeyboardNavigationKey) -> Bool {
+        guard !filtered.isEmpty else { return false }
+        switch key {
+        case .up, .left:
+            moveSelection(-1)
+            return true
+        case .down, .right:
+            moveSelection(1)
+            return true
+        case .enter:
+            guard let id = selectedLinkId, let link = filtered.first(where: { $0.id == id }) else { return false }
+            open(link)
+            return true
+        }
+    }
+
+    private func moveSelection(_ delta: Int) {
+        let list = filtered
+        guard !list.isEmpty else { return }
+        if let id = selectedLinkId, let index = list.firstIndex(where: { $0.id == id }) {
+            let next = max(0, min(list.count - 1, index + delta))
+            selectedLinkId = list[next].id
+        } else {
+            selectedLinkId = delta >= 0 ? list.first?.id : list.last?.id
+        }
+    }
+
+    private func open(_ link: QuickLink) {
+        Task {
+            do { try await model.openQuickLink(link) }
+            catch { errorMessage = error.localizedDescription }
+        }
     }
 
     private var bottomBar: some View {
