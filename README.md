@@ -40,7 +40,58 @@ Spike 实测（[spikes/editor-perf](spikes/editor-perf)）：5 万字多段笔�
 ```bash
 cd /Users/ricky/workplace/java_place/outproject/hello-mac
 swift test                     # 运行核心单元测试
-./Scripts/build-dmg.sh         # 构建 Release App 并生成 DMG
+./Scripts/build-dmg.sh         # 使用 Developer ID 签名、公证并生成 DMG
+```
+
+### Developer ID 签名与公证（正式分发）
+
+需要：
+
+1. Apple Developer 账号的 **Developer ID Application** 证书已安装到登录钥匙串；
+2. 在 Apple Developer 网站创建 App 专用密码；
+3. 保存 notarytool 凭据：
+
+```bash
+xcrun notarytool store-credentials hello-mac-notary \
+  --apple-id "你的 Apple ID" \
+  --team-id "你的 Team ID" \
+  --password "App 专用密码"
+```
+
+然后执行：
+
+```bash
+./Scripts/build-dmg.sh
+```
+
+脚本会自动：
+- 查找本机 `Developer ID Application: ...` 证书；
+- 以 Hardened Runtime + `Packaging/Hello.entitlements` 签名 `Hello.app`；
+- 压缩 App 并提交公证，成功后 `stapler staple` 到 App；
+- 打包 DMG、签名 DMG、提交公证并 staple DMG；
+- 运行 `spctl` 验证 Gatekeeper。
+
+可选环境变量覆盖配置：
+
+```bash
+HELLO_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" \
+HELLO_NOTARY_PROFILE="hello-mac-notary" \
+./Scripts/build-dmg.sh
+```
+
+也可以使用 App Store Connect API Key：
+
+```bash
+HELLO_NOTARY_KEY_PATH="/path/AuthKey_XXXX.p8" \
+HELLO_NOTARY_KEY_ID="XXXX" \
+HELLO_NOTARY_ISSUER="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" \
+./Scripts/build-dmg.sh
+```
+
+仅内部使用（不公证，ad-hoc 签名）可执行：
+
+```bash
+HELLO_ADHOC=1 ./Scripts/build-dmg.sh
 ```
 
 构建产物：
@@ -54,7 +105,7 @@ build/Hello-0.1.0.dmg
 
 1. 双击打开 `build/Hello-0.1.0.dmg`。
 2. 将 `Hello.app` 拖入 `Applications`。
-3. 首次打开如果系统提示未验证开发者（当前为 ad-hoc 签名，未配置 Developer ID 与公证），请在 Finder 中右键 `Hello.app` → 打开。正式分发前需补充 Developer ID 签名和公证。
+3. 正式签名并公证的版本可直接双击打开；若使用 `HELLO_ADHOC=1` 内部构建，首次打开需在 Finder 中右键 `Hello.app` → 打开。
 
 也可以直接运行：
 
