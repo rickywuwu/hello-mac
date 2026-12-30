@@ -1,6 +1,27 @@
 import HelloMacCore
 import SwiftUI
 
+private enum LogGroupingMode: String, CaseIterable, Identifiable {
+    case month
+    case week
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .month: return "按月"
+        case .week: return "按周"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .month: return "按月分组"
+        case .week: return "按周分组"
+        }
+    }
+}
+
 struct LogsView: View {
     @EnvironmentObject var model: AppModel
     @State private var content = ""
@@ -15,6 +36,15 @@ struct LogsView: View {
     @State private var showAddTodo = false
     @State private var conflictRevision: Int?
     @State private var highlightedLogDate: String?
+    @FocusState private var editorFocused: Bool
+    @FocusState private var searchFocused: Bool
+    @State private var logSearchText = ""
+    @State private var groupingMode: LogGroupingMode = .month
+    @State private var expandedLogGroups: Set<String> = []
+    @State private var collapsedLogGroups: Set<String> = []
+    @State private var fullLogGroups: Set<String> = []
+
+    private let logMonthPreviewLimit = 8
 
     private var selectedDate: String { model.selectedLogDate }
 
@@ -39,8 +69,9 @@ struct LogsView: View {
         }
         .onChange(of: model.logs.map(\.date)) { _ in syncLogHighlight() }
         .onChange(of: model.selectedLogDate) { newValue in
-            if model.logs.contains(where: { $0.date == newValue }) {
+            if filteredLogs.contains(where: { $0.date == newValue }) {
                 highlightedLogDate = newValue
+                revealLog(date: newValue)
             } else {
                 syncLogHighlight()
             }
@@ -48,12 +79,27 @@ struct LogsView: View {
             pickerDate = DateHelper.date(fromKey: newValue) ?? Date()
             Task { await load(date: newValue) }
         }
+        .onChange(of: logSearchText) { _ in
+            syncLogHighlight()
+        }
+        .onChange(of: groupingMode) { _ in
+            expandedLogGroups.removeAll()
+            collapsedLogGroups.removeAll()
+            fullLogGroups.removeAll()
+            if let date = highlightedLogDate {
+                revealLog(date: date)
+            }
+        }
+        .onChange(of: highlightedLogDate) { date in
+            guard let date else { return }
+            revealLog(date: date)
+        }
         .onChange(of: pickerDate) { newValue in
             let key = DateHelper.key(from: newValue)
             guard key != selectedDate else { return }
             Task { await requestDateChange(to: key) }
         }
-        .keyboardNavigation(handleLogKey)
+        .keyboardNavigation(allowsTextInputNavigation: searchFocused, handleLogKey)
         .sheet(isPresented: $showAddTodo) {
             AddTodoSheet(initialDate: selectedDate) { title, priority, importance, dueDate, dueMinutes in
                 Task {
@@ -86,10 +132,15 @@ struct LogsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("历史日志")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(helloText)
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("历史日志")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(helloText)
+                    Text(normalizedSearch.isEmpty ? "共 \(model.logs.count) 篇 · \(groupingMode.subtitle)" : "找到 \(filteredLogs.count) 篇")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(helloSecondary)
+                }
                 Spacer()
                 Button {
                     Task { await requestDateChange(to: DateHelper.todayKey()) }
@@ -100,46 +151,109 @@ struct LogsView: View {
                 .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloAccent)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(helloSecondary)
+                TextField("搜索日志内容或日期…", text: $logSearchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .focused($searchFocused)
+                if !logSearchText.isEmpty {
+                    Button {
+                        logSearchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(helloSecondary.opacity(0.8))
+                    }
+                    .buttonStyle(.plain).helloPointer()
+                    .help("清除搜索")
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(helloSurface, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+            .padding(.horizontal, 14)
+
+            HStack(spacing: 8) {
+                Text("分组")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary)
+                Picker("", selection: $groupingMode) {
+                    ForEach(LogGroupingMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 108)
+                .helloPointer()
+                Spacer()
+            }
+            .padding(.horizontal, 14)
 
             if model.logs.isEmpty {
                 Text("还没有日志，从今天开始记录吧。")
                     .font(.system(size: 13))
                     .foregroundStyle(helloSecondary)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 18)
                     .padding(.top, 6)
+                Spacer()
+            } else if filteredLogs.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 24, weight: .light))
+                        .foregroundStyle(helloSecondary.opacity(0.65))
+                    Text("没有匹配的日志")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(helloText)
+                    Text("试试其他关键词或日期")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(helloSecondary)
+                    Button("清除搜索") { logSearchText = "" }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .helloPointer()
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 28)
                 Spacer()
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
+                        let sections = historySections
                         LazyVStack(spacing: 4) {
-                            ForEach(model.logs) { log in
-                                let active = highlightedLogDate == log.date
-                                Button {
-                                    highlightedLogDate = log.date
-                                    Task { await requestDateChange(to: log.date) }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(DateHelper.displayShort(log.date))
-                                            .font(.system(size: 13.5, weight: log.date == selectedDate ? .semibold : .medium))
-                                            .foregroundStyle(log.date == selectedDate ? helloAccent : helloText)
-                                        Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(42))
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(helloSecondary)
-                                            .lineLimit(1)
+                            ForEach(sections) { section in
+                                let expanded = isGroupExpanded(section.key, defaultKey: sections.first?.key)
+                                groupHeader(section, expanded: expanded)
+                                    .id("group-\(section.key)")
+                                if expanded {
+                                    let visible = visibleLogs(in: section)
+                                    ForEach(visible) { log in
+                                        logRow(log)
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 10)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 9)
-                                            .fill(active ? helloAccentSoft : Color.clear)
-                                    )
-                                    .contentShape(Rectangle())
+                                    if normalizedSearch.isEmpty && section.logs.count > logMonthPreviewLimit {
+                                        let isFull = fullLogGroups.contains(section.key)
+                                        Button {
+                                            toggleFullGroup(section.key)
+                                        } label: {
+                                            Text(isFull ? "收起" : "展开其余 \(section.logs.count - logMonthPreviewLimit) 篇")
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundStyle(helloAccent)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 7)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain).helloPointer()
+                                    }
                                 }
-                                .buttonStyle(.plain).helloPointer()
-                                .id(log.date)
                             }
                         }
                         .padding(.horizontal, 10)
@@ -158,13 +272,70 @@ struct LogsView: View {
                 }
                 .font(.system(size: 11.5))
                 .foregroundStyle(helloSecondary.opacity(0.85))
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 18)
                 .padding(.bottom, 14)
             }
         }
-        .frame(width: 260)
+        .frame(width: 280)
         .background(helloSidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
+    }
+
+    private func groupHeader(_ section: LogHistorySection, expanded: Bool) -> some View {
+        Button {
+            guard normalizedSearch.isEmpty else { return }
+            toggleGroup(section.key)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: normalizedSearch.isEmpty ? "chevron.right" : "calendar")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(helloSecondary)
+                    .rotationEffect(.degrees(normalizedSearch.isEmpty && expanded ? 90 : 0))
+                    .frame(width: 12)
+                Text(section.title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(helloSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer()
+                Text("\(section.logs.count) 篇")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary.opacity(0.85))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(helloCanvas.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).helloPointer()
+    }
+
+    private func logRow(_ log: LogRecord) -> some View {
+        let active = highlightedLogDate == log.date
+        return Button {
+            highlightedLogDate = log.date
+            Task { await requestDateChange(to: log.date) }
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(DateHelper.displayShort(log.date))
+                    .font(.system(size: 13.5, weight: log.date == selectedDate ? .semibold : .medium))
+                    .foregroundStyle(log.date == selectedDate ? helloAccent : helloText)
+                Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(42))
+                    .font(.system(size: 12))
+                    .foregroundStyle(helloSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(active ? helloAccentSoft : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).helloPointer()
+        .id(log.date)
     }
 
     private var editorPane: some View {
@@ -304,11 +475,12 @@ struct LogsView: View {
                     .padding(.horizontal, 28)
                     .padding(.vertical, 22)
                     .disabled(isLoading)
+                    .focused($editorFocused)
                     .onChange(of: content) { _ in
                         guard !isLoading else { return }
                         markDirty()
                     }
-                if content.isEmpty && !isLoading {
+                if content.isEmpty && !isLoading && !editorFocused {
                     Text("写下今天的工作、进展与想法…")
                         .font(.system(size: 15.5))
                         .foregroundStyle(.tertiary)
@@ -410,18 +582,146 @@ struct LogsView: View {
         }
     }
 
+    private var normalizedSearch: String {
+        logSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 侧栏搜索：同时匹配日期、中文日期与正文内容
+    private var filteredLogs: [LogRecord] {
+        let query = normalizedSearch.lowercased()
+        guard !query.isEmpty else { return model.logs }
+        return model.logs.filter { log in
+            log.date.lowercased().contains(query)
+                || DateHelper.displayShort(log.date).lowercased().contains(query)
+                || log.content.lowercased().contains(query)
+        }
+    }
+
+    /// 按 ISO 8601 自然周（周一至周日）计算的日历
+    private static let weekCalendar: Calendar = {
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = .current
+        calendar.locale = Locale(identifier: "zh_CN")
+        return calendar
+    }()
+
+    private static let weekRangeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MM.dd"
+        return formatter
+    }()
+
+    /// 缓存日期到周键的映射，避免每次界面刷新都重复解析日期
+    private static let weekKeyCache = NSCache<NSString, NSString>()
+
+    /// 当前分组方式下，某条日志所属分组的键：按月为 yyyy-MM，按周为 yyyy-Www
+    private func groupKey(for dateKey: String) -> String {
+        switch groupingMode {
+        case .month:
+            return String(dateKey.prefix(7))
+        case .week:
+            if let cached = Self.weekKeyCache.object(forKey: dateKey as NSString) {
+                return cached as String
+            }
+            guard let date = DateHelper.date(fromKey: dateKey) else { return dateKey }
+            let components = Self.weekCalendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+            let key = String(format: "%04d-W%02d", components.yearForWeekOfYear ?? 0, components.weekOfYear ?? 0)
+            Self.weekKeyCache.setObject(key as NSString, forKey: dateKey as NSString)
+            return key
+        }
+    }
+
+    private var historySections: [LogHistorySection] {
+        var groups: [String: [LogRecord]] = [:]
+        for log in filteredLogs {
+            groups[groupKey(for: log.date), default: []].append(log)
+        }
+        return groups.keys.sorted(by: >).map { key in
+            let logs = (groups[key] ?? []).sorted { $0.date > $1.date }
+            return LogHistorySection(key: key, title: groupTitle(for: key, sampleDate: logs.first?.date), logs: logs)
+        }
+    }
+
+    /// 分组标题：月份显示“2026年12月”，周显示“2026年第52周 · 12.28-01.03”
+    private func groupTitle(for key: String, sampleDate: String?) -> String {
+        switch groupingMode {
+        case .month:
+            let parts = key.split(separator: "-")
+            guard parts.count == 2, let month = Int(parts[1]) else { return key }
+            return "\(parts[0])年\(month)月"
+        case .week:
+            let parts = key.split(separator: "-W")
+            guard parts.count == 2, let year = Int(parts[0]), let week = Int(parts[1]) else { return key }
+            guard let dateKey = sampleDate,
+                  let date = DateHelper.date(fromKey: dateKey),
+                  let interval = Self.weekCalendar.dateInterval(of: .weekOfYear, for: date) else {
+                return "\(year)年第\(week)周"
+            }
+            let end = Self.weekCalendar.date(byAdding: .day, value: 6, to: interval.start) ?? interval.start
+            let range = "\(Self.weekRangeFormatter.string(from: interval.start))-\(Self.weekRangeFormatter.string(from: end))"
+            return "\(year)年第\(week)周 · \(range)"
+        }
+    }
+
+    private func isGroupExpanded(_ key: String, defaultKey: String?) -> Bool {
+        if !normalizedSearch.isEmpty { return true }
+        if expandedLogGroups.contains(key) { return true }
+        if collapsedLogGroups.contains(key) { return false }
+        // 默认只展开最近有记录的分组，更早分组折叠收纳
+        return defaultKey == key
+    }
+
+    private func visibleLogs(in section: LogHistorySection) -> [LogRecord] {
+        if !normalizedSearch.isEmpty || fullLogGroups.contains(section.key) {
+            return section.logs
+        }
+        return Array(section.logs.prefix(logMonthPreviewLimit))
+    }
+
+    private func toggleGroup(_ key: String) {
+        if isGroupExpanded(key, defaultKey: historySections.first?.key) {
+            expandedLogGroups.remove(key)
+            collapsedLogGroups.insert(key)
+        } else {
+            collapsedLogGroups.remove(key)
+            expandedLogGroups.insert(key)
+        }
+    }
+
+    private func toggleFullGroup(_ key: String) {
+        if fullLogGroups.contains(key) {
+            fullLogGroups.remove(key)
+        } else {
+            fullLogGroups.insert(key)
+        }
+    }
+
+    private func revealLog(date: String) {
+        let key = groupKey(for: date)
+        expandedLogGroups.insert(key)
+        collapsedLogGroups.remove(key)
+        guard normalizedSearch.isEmpty else { return }
+        if let section = historySections.first(where: { $0.key == key }),
+           let index = section.logs.firstIndex(where: { $0.date == date }),
+           index >= logMonthPreviewLimit {
+            fullLogGroups.insert(key)
+        }
+    }
+
     private func syncLogHighlight() {
-        let dates = model.logs.map(\.date)
+        let logs = filteredLogs
+        let dates = logs.map(\.date)
         if let current = highlightedLogDate, dates.contains(current) { return }
         if dates.contains(selectedDate) {
             highlightedLogDate = selectedDate
         } else {
-            highlightedLogDate = model.logs.first?.date
+            highlightedLogDate = logs.first?.date
         }
     }
 
     private func handleLogKey(_ key: KeyboardNavigationKey) -> Bool {
-        let logs = model.logs
+        let logs = filteredLogs
         guard !logs.isEmpty else { return false }
         switch key {
         case .up, .left:
@@ -438,7 +738,7 @@ struct LogsView: View {
     }
 
     private func moveLogHighlight(_ delta: Int) {
-        let list = model.logs
+        let list = filteredLogs
         guard !list.isEmpty else { return }
         if let date = highlightedLogDate, let index = list.firstIndex(where: { $0.date == date }) {
             let next = max(0, min(list.count - 1, index + delta))
@@ -459,6 +759,13 @@ struct LogsView: View {
             pickerDate = DateHelper.date(fromKey: selectedDate) ?? Date()
         }
     }
+}
+
+private struct LogHistorySection: Identifiable {
+    let key: String
+    let title: String
+    let logs: [LogRecord]
+    var id: String { key }
 }
 
 struct AddTodoSheet: View {

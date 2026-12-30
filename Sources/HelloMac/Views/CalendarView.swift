@@ -239,12 +239,13 @@ struct CalendarView: View {
     }
 
     private func dayCell(_ cell: (key: String, day: Int, inMonth: Bool), dayOccurrences: [ItemOccurrence]) -> some View {
-        let hasTodo = dayOccurrences.contains { $0.kind == .todo }
-        let hasEvent = dayOccurrences.contains { $0.kind == .event }
+        let todoCount = dayOccurrences.filter { $0.kind == .todo }.count
+        let eventCount = dayOccurrences.filter { $0.kind == .event }.count
+        let hasTodo = todoCount > 0
+        let hasEvent = eventCount > 0
         let hasLog = logDates.contains(cell.key)
         let isSelected = cell.key == selectedDate
         let isToday = cell.key == DateHelper.todayKey()
-        let visibleOccurrences = Array(dayOccurrences.prefix(2))
         return Button {
             selectedDate = cell.key
         } label: {
@@ -262,34 +263,21 @@ struct CalendarView: View {
                     }
                     .frame(height: 26)
                     Spacer()
-                    if hasLog && dayOccurrences.isEmpty {
+                    if hasLog {
                         Circle()
                             .fill(Color.gray.opacity(0.75))
                             .frame(width: 6, height: 6)
                     }
                 }
                 Spacer(minLength: 2)
-                if !visibleOccurrences.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(visibleOccurrences) { occurrence in
-                            let color = occurrenceColor(occurrence)
-                            HStack(spacing: 4) {
-                                Circle().fill(color).frame(width: 5, height: 5)
-                                Text(occurrence.title)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(helloText.opacity(0.9))
-                                    .lineLimit(1)
-                            }
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 3)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                if !dayOccurrences.isEmpty {
+                    // 日期格空间有限，只显示待办/日程的数量数字，避免标题撑乱布局
+                    HStack(spacing: 5) {
+                        if hasTodo {
+                            dayCountBadge(count: todoCount, color: helloAccent)
                         }
-                        if dayOccurrences.count > 2 {
-                            Text("还有 \(dayOccurrences.count - visibleOccurrences.count) 项")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(helloSecondary)
-                                .padding(.leading, 4)
+                        if hasEvent {
+                            dayCountBadge(count: eventCount, color: eventColor)
                         }
                     }
                 }
@@ -311,6 +299,20 @@ struct CalendarView: View {
         }
         .buttonStyle(.plain).helloPointer()
         .accessibilityLabel("\(cell.key)，\(hasLog ? "有日志" : "") \(hasTodo ? "有待办" : "") \(hasEvent ? "有日程" : "")")
+    }
+
+    /// 日期格内的数量徽标：彩色圆点区分待办/日程，只显示数字
+    private func dayCountBadge(count: Int, color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 5, height: 5)
+            Text("\(count)")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(helloText.opacity(0.9))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 5)
+        .padding(.vertical, 3)
+        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
     }
 
     private func dayPane(map: [String: [ItemOccurrence]]) -> some View {
