@@ -19,7 +19,6 @@ struct LogsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
             editorPane
         }
         .task {
@@ -114,7 +113,8 @@ struct LogsView: View {
             }
         }
         .frame(width: 240)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(helloSidebar)
+        .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
 
     private var editorPane: some View {
@@ -126,7 +126,8 @@ struct LogsView: View {
                 .buttonStyle(.borderless)
                 .help("前一天")
                 Text(DateHelper.displayDate(selectedDate))
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(helloText)
                 Button { Task { await requestDateChange(to: DateHelper.addDays(1, to: selectedDate)) } } label: {
                     Image(systemName: "chevron.right")
                 }
@@ -185,7 +186,7 @@ struct LogsView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(helloSurface)
 
             Divider()
             HStack {
@@ -200,7 +201,7 @@ struct LogsView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 8)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(helloSurface)
     }
 
     private func markDirty() {

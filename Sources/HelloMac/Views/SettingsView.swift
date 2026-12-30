@@ -134,6 +134,7 @@ struct SettingsView: View {
             }
             .padding(24)
         }
+        .background(helloCanvas)
         .onAppear {
             displayName = model.displayName
             refreshCounts()
@@ -169,7 +170,8 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(helloSurface))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
     }
 
     private func refreshCounts() {

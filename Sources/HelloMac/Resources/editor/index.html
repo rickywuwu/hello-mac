@@ -9,20 +9,20 @@
     :root {
       --h-bg: #ffffff;
       --h-ink: #1f2329;
-      --h-muted: #6b7280;
-      --h-border: #e5e7eb;
-      --h-soft: #f4f5f7;
-      --h-accent: #c8713a;
-      --h-selection: rgba(200, 113, 58, 0.18);
+      --h-muted: #8f959e;
+      --h-border: #e5e6eb;
+      --h-soft: #f5f6f7;
+      --h-accent: #3370ff;
+      --h-selection: rgba(51, 112, 255, 0.18);
     }
     html[data-theme="dark"] {
-      --h-bg: #1e1e1e;
-      --h-ink: #d4d4d4;
+      --h-bg: #1f2023;
+      --h-ink: #e5e7eb;
       --h-muted: #9ca3af;
-      --h-border: #3c3c3c;
-      --h-soft: #252526;
-      --h-accent: #d98b55;
-      --h-selection: rgba(217, 139, 85, 0.25);
+      --h-border: #34363c;
+      --h-soft: #26282d;
+      --h-accent: #6b9bff;
+      --h-selection: rgba(107, 155, 255, 0.28);
     }
     html, body {
       margin: 0;
@@ -33,52 +33,95 @@
       background: var(--h-bg);
       color: var(--h-ink);
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
     body { display: flex; flex-direction: column; box-sizing: border-box; }
+    /* 仿飞书悬浮格式条：默认隐藏，选中文字时在选区上方/下方出现 */
     #toolbar {
-      flex: 0 0 auto;
-      border-bottom: 1px solid var(--h-border);
-      background: var(--h-soft);
-      padding: 3px 6px;
-      overflow-x: auto;
-      overflow-y: hidden;
+      position: fixed;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      padding: 4px 8px;
+      background: var(--h-bg);
+      border: 1px solid var(--h-border);
+      border-radius: 10px;
+      box-shadow: 0 6px 24px rgba(31, 35, 41, 0.14), 0 1px 4px rgba(31, 35, 41, 0.08);
       white-space: nowrap;
     }
-    #toolbar::-webkit-scrollbar { display: none; }
+    #toolbar.visible { display: flex; }
     #editor-scroll {
       flex: 1 1 auto;
       min-height: 0;
       overflow-y: auto;
       background: var(--h-bg);
+      padding: 28px 48px 96px;
+      box-sizing: border-box;
     }
     #editor-container {
-      min-height: 100%;
+      max-width: 860px;
+      margin: 0 auto;
       box-sizing: border-box;
-      padding: 0 4px;
+      padding: 0;
     }
     .w-e-text-container { background: var(--h-bg) !important; color: var(--h-ink) !important; }
-    .w-e-text-container [data-slate-editor] { color: var(--h-ink); font-size: 15px; line-height: 1.85; }
-    .w-e-text-container [data-slate-editor] p { line-height: 1.85; margin: 0 0 0.35em; }
-    .w-e-text-placeholder { color: var(--h-muted) !important; font-style: italic; top: 10px !important; left: 8px !important; }
-    .w-e-toolbar { background: transparent !important; border: none !important; }
-    .w-e-bar-item button { color: var(--h-ink) !important; }
-    .w-e-bar-item button:hover { background: var(--h-border) !important; }
-    .w-e-bar-item button.active { color: var(--h-accent) !important; }
+    .w-e-text-container [data-slate-editor] {
+      color: var(--h-ink);
+      font-size: 16px;
+      line-height: 1.75;
+      padding: 0 !important;
+      min-height: 300px;
+    }
+    .w-e-text-container [data-slate-editor] p { line-height: 1.75; margin: 0 0 8px; }
+    .w-e-text-container [data-slate-editor] h1 { font-size: 28px; font-weight: 700; margin: 8px 0 16px; line-height: 1.35; }
+    .w-e-text-container [data-slate-editor] h2 { font-size: 22px; font-weight: 650; margin: 14px 0 10px; line-height: 1.4; }
+    .w-e-text-container [data-slate-editor] h3 { font-size: 18px; font-weight: 600; margin: 12px 0 8px; }
+    .w-e-text-placeholder {
+      color: var(--h-muted) !important;
+      font-style: normal !important;
+      top: 0 !important;
+      left: 0 !important;
+      font-size: 16px;
+      line-height: 1.75;
+    }
+    .w-e-toolbar { background: transparent !important; border: none !important; padding: 0 !important; }
+    #toolbar .w-e-toolbar { flex-wrap: nowrap; }
+    #toolbar .w-e-bar-item { padding: 1px !important; height: 30px !important; }
+    #toolbar .w-e-bar-item button {
+      color: var(--h-ink) !important;
+      min-width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      padding: 0 4px;
+    }
+    #toolbar .w-e-bar-item button:hover { background: var(--h-soft) !important; }
+    #toolbar .w-e-bar-item button.active { color: var(--h-accent) !important; background: var(--h-selection) !important; }
+    #toolbar .w-e-bar-divider { height: 18px; margin: 0 5px; background: var(--h-border); }
     .w-e-bar-item-menus-container, .w-e-select-list, .w-e-drop-panel, .w-e-modal {
-      background: var(--h-soft) !important;
+      background: var(--h-bg) !important;
       color: var(--h-ink) !important;
       border-color: var(--h-border) !important;
+      border-radius: 8px;
+      box-shadow: 0 8px 28px rgba(31, 35, 41, 0.16);
     }
     .w-e-bar-item-menus-container button, .w-e-select-list button { color: var(--h-ink) !important; }
-    .w-e-text-container img { max-width: 100%; height: auto; border-radius: 4px; }
-    .w-e-text-container table { border-collapse: collapse; width: 100%; }
-    .w-e-text-container td, .w-e-text-container th { border: 1px solid var(--h-border); padding: 6px 8px; }
-    .w-e-text-container pre { background: var(--h-soft); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+    .w-e-text-container img { max-width: 100%; height: auto; border-radius: 8px; }
+    .w-e-text-container table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    .w-e-text-container td, .w-e-text-container th { border: 1px solid var(--h-border); padding: 8px 12px; }
+    .w-e-text-container pre { background: var(--h-soft); padding: 14px 16px; border-radius: 8px; overflow-x: auto; }
     .w-e-text-container code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-    .w-e-text-container blockquote { border-left: 3px solid var(--h-accent); margin: 8px 0; padding-left: 12px; color: var(--h-muted); }
+    .w-e-text-container blockquote {
+      border-left: 3px solid var(--h-accent);
+      margin: 12px 0;
+      padding: 2px 0 2px 14px;
+      color: var(--h-muted);
+      background: var(--h-soft);
+      border-radius: 0 6px 6px 0;
+    }
     .w-e-text-container ::selection, .w-e-text-container *::selection { background: var(--h-selection); }
     .w-e-hover-bar { display: none !important; }
     .w-e-progress-bar { background: var(--h-accent) !important; }
+    .w-e-text-container .w-e-scroll { overflow: visible !important; }
   </style>
 </head>
 <body>
@@ -255,6 +298,97 @@
         }
       }
 
+      function setupFloatingToolbar() {
+        const toolbarEl = document.getElementById('toolbar');
+        const scrollEl = document.getElementById('editor-scroll');
+        let frame = 0;
+        let selecting = false;
+
+        function hideToolbar() {
+          toolbarEl.classList.remove('visible');
+        }
+
+        function isMultiLine(rects) {
+          const lines = [];
+          for (const rect of Array.from(rects)) {
+            if (rect.width <= 1 || rect.height <= 1) continue;
+            const center = rect.top + rect.height / 2;
+            if (!lines.some((line) => Math.abs(line - center) < Math.max(4, rect.height / 2))) {
+              lines.push(center);
+            }
+          }
+          return lines.length > 1;
+        }
+
+        function positionToolbar() {
+          frame = 0;
+          const selection = window.getSelection();
+          const editable = document.querySelector('#editor-container [data-slate-editor]');
+          if (!editable || !selection || !selection.rangeCount || selection.isCollapsed || !selection.toString().trim()) {
+            hideToolbar();
+            return;
+          }
+          if (!editable.contains(selection.anchorNode) || !editable.contains(selection.focusNode)) {
+            hideToolbar();
+            return;
+          }
+          if (document.activeElement !== editable) {
+            hideToolbar();
+            return;
+          }
+          const range = selection.getRangeAt(0);
+          const rect = range.getBoundingClientRect();
+          if (!rect.width && !rect.height) {
+            hideToolbar();
+            return;
+          }
+          toolbarEl.classList.add('visible');
+          const width = toolbarEl.offsetWidth;
+          const height = toolbarEl.offsetHeight;
+          const gap = 10;
+          const padding = 10;
+          const multiLine = isMultiLine(range.getClientRects());
+          let top = multiLine ? rect.bottom + gap : rect.top - height - gap;
+          if (top < padding) top = rect.bottom + gap;
+          if (top + height > window.innerHeight - padding) {
+            top = Math.max(padding, rect.top - height - gap);
+          }
+          const left = Math.max(padding, Math.min(window.innerWidth - width - padding, rect.left + (rect.width - width) / 2));
+          toolbarEl.style.left = Math.round(left) + 'px';
+          toolbarEl.style.top = Math.round(top) + 'px';
+        }
+
+        function scheduleToolbar() {
+          if (selecting || frame) return;
+          frame = requestAnimationFrame(positionToolbar);
+        }
+
+        document.addEventListener('selectionchange', scheduleToolbar);
+        document.addEventListener('pointerdown', (event) => {
+          if (toolbarEl.contains(event.target)) return;
+          hideToolbar();
+          if (event.target.closest && (event.target.closest('#editor-container') || event.target.closest('.w-e-text-container'))) {
+            selecting = true;
+          }
+        }, true);
+        window.addEventListener('pointerup', () => {
+          if (!selecting) return;
+          selecting = false;
+          scheduleToolbar();
+        }, true);
+        window.addEventListener('resize', scheduleToolbar);
+        scrollEl.addEventListener('scroll', () => {
+          if (toolbarEl.classList.contains('visible')) scheduleToolbar();
+        });
+        document.addEventListener('keyup', (event) => {
+          if (event.shiftKey || event.key.startsWith('Arrow')) scheduleToolbar();
+        });
+        toolbarEl.addEventListener('click', () => {
+          // 点击工具栏按钮后保持格式条短暂显示，等选区变化再决定
+          setTimeout(scheduleToolbar, 0);
+        });
+      }
+
       function create() {
         const { createEditor, createToolbar } = window.wangEditor;
         editor = createEditor({
@@ -273,6 +407,8 @@
           config: { toolbarKeys },
           mode: 'default'
         });
+
+        setupFloatingToolbar();
 
         document.addEventListener('paste', (event) => {
           const items = Array.from(event.clipboardData?.items || []);

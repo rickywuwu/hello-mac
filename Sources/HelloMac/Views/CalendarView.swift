@@ -62,7 +62,6 @@ struct CalendarView: View {
     private var baseLayout: some View {
         HStack(spacing: 0) {
             calendarPane
-            Divider()
             dayPane
         }
     }
@@ -120,7 +119,8 @@ struct CalendarView: View {
                 Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
                     .buttonStyle(.borderless)
                 Text("\(String(format: "%04d", year))年\(month)月")
-                    .font(.system(size: 20, weight: .semibold, design: .serif))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(helloText)
                 Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.borderless)
                 Spacer()
@@ -160,7 +160,8 @@ struct CalendarView: View {
             .padding(.bottom, 16)
         }
         .frame(minWidth: 430, maxWidth: 560)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(helloSurface)
+        .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
 
     private func dayCell(_ cell: (key: String, day: Int, inMonth: Bool)) -> some View {
@@ -200,7 +201,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(isSelected ? helloAccent.opacity(0.16) : (isToday ? helloAccent.opacity(0.06) : Color(nsColor: .controlBackgroundColor)))
+                    .fill(isSelected ? helloAccentSoft : (isToday ? helloAccentSoft.opacity(0.6) : helloCanvas))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7)
@@ -217,7 +218,8 @@ struct CalendarView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(DateHelper.displayDate(selectedDate))
-                        .font(.system(size: 20, weight: .semibold, design: .serif))
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(helloText)
                     Text("\(selectedOccurrences.count) 项事项")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -264,7 +266,7 @@ struct CalendarView: View {
                                 Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(.tertiary)
                             }
                             .padding(12)
-                            .background(RoundedRectangle(cornerRadius: 9).fill(Color(nsColor: .controlBackgroundColor)))
+                            .background(RoundedRectangle(cornerRadius: 9).fill(helloCanvas))
                         }
                         .buttonStyle(.plain)
                     }
@@ -283,7 +285,7 @@ struct CalendarView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(helloSurface)
     }
 
     private func occurrenceRow(_ occurrence: ItemOccurrence) -> some View {
@@ -357,7 +359,8 @@ struct CalendarView: View {
             .frame(width: 24)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 9).fill(helloCanvas))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
     }
 
     private func shiftMonth(_ delta: Int) {

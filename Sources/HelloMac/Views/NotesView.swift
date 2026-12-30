@@ -23,9 +23,7 @@ struct NotesView: View {
     private var baseLayout: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
             noteList
-            Divider()
             detail
         }
     }
@@ -106,35 +104,41 @@ struct NotesView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("工作笔记")
-                    .font(.system(size: 19, weight: .semibold, design: .serif))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(helloText)
                 Spacer()
                 Button {
                     Task { await vm.createNote() }
                 } label: {
                     Image(systemName: "square.and.pencil")
+                        .font(.system(size: 13))
+                        .foregroundStyle(helloAccent)
+                        .frame(width: 26, height: 26)
+                        .background(helloAccentSoft, in: RoundedRectangle(cornerRadius: 6))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("新建笔记")
             }
             .padding(.horizontal, 14)
             .padding(.top, 14)
-            .padding(.bottom, 8)
+            .padding(.bottom, 10)
 
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 12))
+                Image(systemName: "magnifyingglass").foregroundStyle(helloSecondary).font(.system(size: 12))
                 TextField("搜索标题、正文或标签…", text: $vm.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5))
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(helloSurface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
             .padding(.horizontal, 10)
-            .padding(.bottom, 8)
+            .padding(.bottom, 10)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("目录").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 4)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("目录").font(.system(size: 11, weight: .medium)).foregroundStyle(helloSecondary).padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 2)
                     directoryRow(title: "全部笔记", icon: "tray.full", active: vm.folderFilter == .all, action: { Task { await vm.selectFolderFilter(.all) } }, onDelete: nil)
                     directoryRow(title: "未分类", icon: "tray", active: vm.folderFilter == .uncategorized, action: { Task { await vm.selectFolderFilter(.uncategorized) } }, onDelete: nil)
                     ForEach(vm.folders) { folder in
@@ -149,16 +153,16 @@ struct NotesView: View {
                     Button {
                         showNewFolder = true
                     } label: {
-                        Label("新建目录", systemImage: "folder.badge.plus").font(.system(size: 11.5))
+                        Label("新建目录", systemImage: "folder.badge.plus").font(.system(size: 12))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(helloSecondary)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 6)
 
-                    Divider().padding(.vertical, 6)
+                    Rectangle().fill(helloBorder).frame(height: 1).padding(.vertical, 8)
 
-                    Text("标签").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.horizontal, 8)
+                    Text("标签").font(.system(size: 11, weight: .medium)).foregroundStyle(helloSecondary).padding(.horizontal, 8).padding(.bottom, 2)
                     tagRow(title: "全部标签", active: vm.selectedTagId == nil, action: { Task { await vm.selectTagFilter(nil) } }, onDelete: nil)
                     ForEach(vm.tags) { tag in
                         tagRow(
@@ -171,90 +175,96 @@ struct NotesView: View {
                     Button {
                         showNewTag = true
                     } label: {
-                        Label("新建标签", systemImage: "tag").font(.system(size: 11.5))
+                        Label("新建标签", systemImage: "tag").font(.system(size: 12))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(helloSecondary)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.vertical, 6)
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 4)
                 .padding(.bottom, 12)
             }
         }
-        .frame(width: 220)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .frame(width: 228)
+        .background(helloSidebar)
+        .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
 
     private func directoryRow(title: String, icon: String, active: Bool, action: @escaping () -> Void, onDelete: (() -> Void)?) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button(action: action) {
-                HStack(spacing: 7) {
-                    Image(systemName: icon).font(.system(size: 12)).foregroundStyle(active ? helloAccent : .secondary)
-                    Text(title).font(.system(size: 12.5, weight: active ? .semibold : .regular)).lineLimit(1)
+                HStack(spacing: 8) {
+                    Image(systemName: icon).font(.system(size: 12)).foregroundStyle(active ? helloAccent : helloSecondary).frame(width: 16)
+                    Text(title).font(.system(size: 13, weight: active ? .semibold : .regular)).foregroundStyle(active ? helloAccent : helloText).lineLimit(1)
                     Spacer()
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(active ? helloAccent.opacity(0.13) : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 6).fill(active ? helloAccentSoft : Color.clear))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if let onDelete {
                 Button(action: onDelete) {
-                    Image(systemName: "minus.circle").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Image(systemName: "minus.circle").font(.system(size: 11)).foregroundStyle(helloSecondary)
+                        .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
                 .help("删除目录")
             }
         }
-        .padding(.trailing, 4)
+        .padding(.trailing, 2)
     }
 
     private func tagRow(title: String, active: Bool, action: @escaping () -> Void, onDelete: (() -> Void)?) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button(action: action) {
-                HStack(spacing: 7) {
-                    Image(systemName: "tag").font(.system(size: 11)).foregroundStyle(active ? helloAccent : .secondary)
-                    Text(title).font(.system(size: 12.5, weight: active ? .semibold : .regular)).lineLimit(1)
+                HStack(spacing: 8) {
+                    Image(systemName: "tag").font(.system(size: 11)).foregroundStyle(active ? helloAccent : helloSecondary).frame(width: 16)
+                    Text(title).font(.system(size: 13, weight: active ? .semibold : .regular)).foregroundStyle(active ? helloAccent : helloText).lineLimit(1)
                     Spacer()
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(active ? helloAccent.opacity(0.13) : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 6).fill(active ? helloAccentSoft : Color.clear))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if let onDelete {
                 Button(action: onDelete) {
-                    Image(systemName: "minus.circle").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Image(systemName: "minus.circle").font(.system(size: 11)).foregroundStyle(helloSecondary)
+                        .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
                 .help("删除标签")
             }
         }
-        .padding(.trailing, 4)
+        .padding(.trailing, 2)
     }
 
     private var noteList: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("笔记 \(vm.total)")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                Text(vm.query.isEmpty ? "笔记" : "搜索结果")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(helloText)
+                Text("\(vm.total)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary)
                 Spacer()
                 if vm.loadingNotes {
                     ProgressView().controlSize(.mini)
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            Divider()
+            .frame(height: 48)
+            Rectangle().fill(helloBorder).frame(height: 1)
             if vm.notes.isEmpty && !vm.loadingNotes {
                 EmptyStateView(icon: "note.text", title: "没有笔记", message: "点击左上角新建笔记，或调整搜索与筛选条件。")
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 2) {
                         ForEach(vm.notes) { note in
                             noteCard(note)
                         }
@@ -264,15 +274,16 @@ struct NotesView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .padding(.vertical, 8)
+                            .padding(.vertical, 10)
                         }
                     }
-                    .padding(10)
+                    .padding(8)
                 }
             }
         }
-        .frame(width: 260)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(width: 256)
+        .background(helloSurface)
+        .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
 
     private func noteCard(_ note: NoteSummary) -> some View {
@@ -284,25 +295,27 @@ struct NotesView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.displayTitle)
                     .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(helloText)
                     .lineLimit(1)
                 Text(note.summary.isEmpty ? "暂无正文内容" : note.summary)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(helloSecondary)
                     .lineLimit(2)
                 HStack(spacing: 5) {
                     if let folderName {
-                        Text(folderName).font(.system(size: 10)).foregroundStyle(.secondary)
+                        Text(folderName).font(.system(size: 10.5)).foregroundStyle(helloSecondary)
                     }
                     ForEach(note.tags.prefix(2)) { tag in
                         Text("#\(tag.name)").font(.system(size: 10)).foregroundStyle(helloAccent)
                     }
                     Spacer()
-                    Text(DateHelper.relativeTime(note.updatedAt)).font(.system(size: 10)).foregroundStyle(.tertiary)
+                    Text(DateHelper.relativeTime(note.updatedAt)).font(.system(size: 10)).foregroundStyle(helloSecondary.opacity(0.8))
                 }
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(active ? helloAccent.opacity(0.14) : Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 7).fill(active ? helloAccentSoft : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -312,17 +325,18 @@ struct NotesView: View {
     private var detail: some View {
         if let note = vm.selectedNote {
             VStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
                         TextField("无标题笔记", text: Binding(get: { vm.title }, set: { vm.title = $0; vm.scheduleMetadataSave() }))
                             .textFieldStyle(.plain)
-                            .font(.system(size: 23, weight: .semibold, design: .serif))
+                            .font(.system(size: 24, weight: .semibold))
+                            .foregroundStyle(helloText)
                         Spacer()
                         Text(vm.saveStatus)
                             .font(.system(size: 11.5))
-                            .foregroundStyle(vm.saveState == "error" ? .red : .secondary)
+                            .foregroundStyle(vm.saveState == "error" ? .red : helloSecondary)
                     }
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         Menu {
                             Button("未分类") { vm.setFolder(nil) }
                             Divider()
@@ -332,6 +346,10 @@ struct NotesView: View {
                         } label: {
                             Label(folderLabel(note.summary.folderId), systemImage: "folder")
                                 .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(helloSidebar, in: Capsule())
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
@@ -346,7 +364,12 @@ struct NotesView: View {
                             Divider()
                             Button("新建标签…") { showNewTag = true }
                         } label: {
-                            Label(tagLabel, systemImage: "tag").font(.system(size: 12))
+                            Label(tagLabel, systemImage: "tag")
+                                .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(helloSidebar, in: Capsule())
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
@@ -357,16 +380,21 @@ struct NotesView: View {
                         } label: {
                             Label("插入图片", systemImage: "photo")
                                 .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .help("插入图片")
                         Button(role: .destructive) {
                             showDeleteNote = true
                         } label: {
-                            Image(systemName: "trash").font(.system(size: 12))
+                            Image(systemName: "trash")
+                                .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                                .frame(width: 26, height: 24)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
                         .help("删除笔记")
                     }
                     if let conflict = vm.conflictMessage {
@@ -380,12 +408,13 @@ struct NotesView: View {
                                 .controlSize(.small)
                         }
                         .padding(9)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.orange.opacity(0.12)))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 14)
-                Divider()
+                .padding(.horizontal, 28)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+                Rectangle().fill(helloBorder).frame(height: 1)
                 ZStack {
                     EditorWebView(controller: vm.editor)
                     if vm.loadingNote {
@@ -393,7 +422,7 @@ struct NotesView: View {
                     }
                 }
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(helloSurface)
         } else {
             EmptyStateView(icon: "note.text", title: "选择或新建一条笔记", message: "支持图片、表格、代码块与列表，内容仅保存在本机。")
         }

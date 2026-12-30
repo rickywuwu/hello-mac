@@ -35,7 +35,8 @@ struct QuickLinksView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 8).fill(helloCanvas))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
                 .frame(maxWidth: 360)
                 Spacer()
                 Text("全局快捷键 \(HotKeyOption.option(for: model.quickLinkHotkey).label)")
@@ -51,7 +52,8 @@ struct QuickLinksView: View {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 14)
-            Divider()
+            .background(helloSurface)
+            .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
 
             if filtered.isEmpty {
                 EmptyStateView(icon: "link", title: "还没有快捷链接", message: "添加常用网址，按 \(HotKeyOption.option(for: model.quickLinkHotkey).label) 可在任意应用里快速打开。")
@@ -73,6 +75,7 @@ struct QuickLinksView: View {
                 }
             }
         }
+        .background(helloCanvas)
         .sheet(isPresented: $isCreating) {
             QuickLinkEditorSheet(link: nil) { link in
                 Task {
@@ -139,7 +142,8 @@ struct QuickLinksView: View {
             .help("删除")
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(helloSurface))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
     }
 }
 

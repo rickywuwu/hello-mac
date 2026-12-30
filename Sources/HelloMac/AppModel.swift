@@ -70,6 +70,10 @@ final class AppModel: ObservableObject {
     init(database: Database) {
         self.database = database
         self.repository = Repository(database: database)
+        // 便于开发验证：HELLO_START_PAGE=notes 可直接启动到指定页面
+        if let raw = ProcessInfo.processInfo.environment["HELLO_START_PAGE"], let startPage = AppPage(rawValue: raw) {
+            self.page = startPage
+        }
     }
 
     func bootstrap() async {

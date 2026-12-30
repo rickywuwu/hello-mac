@@ -91,6 +91,7 @@ struct TodosView: View {
                 .padding(20)
             }
         }
+        .background(helloCanvas)
         .sheet(item: $sheetTarget) { target in
             CalendarEditorSheet(target: target, selectedDate: DateHelper.todayKey())
                 .environmentObject(model)
@@ -161,7 +162,8 @@ struct TodosView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(helloSurface)
+        .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
     }
 
     private func todoRow(_ todo: TodoItem) -> some View {
@@ -228,7 +230,8 @@ struct TodosView: View {
             .help("删除待办")
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(helloSurface))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
     }
 
     private func addTodo() async {
