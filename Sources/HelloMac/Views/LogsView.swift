@@ -33,6 +33,9 @@ struct LogsView: View {
             if ProcessInfo.processInfo.environment["HELLO_OPEN_ADD_TODO"] == "1" {
                 showAddTodo = true
             }
+            if ProcessInfo.processInfo.environment["HELLO_OPEN_DATE_PICKER"] == "1" {
+                showDatePicker = true
+            }
         }
         .onChange(of: model.logs.map(\.date)) { _ in syncLogHighlight() }
         .onChange(of: model.selectedLogDate) { newValue in
@@ -46,19 +49,25 @@ struct LogsView: View {
             Task { await load(date: newValue) }
         }
         .onChange(of: pickerDate) { newValue in
-            showDatePicker = false
             let key = DateHelper.key(from: newValue)
             guard key != selectedDate else { return }
             Task { await requestDateChange(to: key) }
         }
         .keyboardNavigation(handleLogKey)
         .sheet(isPresented: $showAddTodo) {
-            AddTodoSheet(initialDate: selectedDate) { title, priority, importance in
+            AddTodoSheet(initialDate: selectedDate) { title, priority, importance, dueDate, dueMinutes in
                 Task {
-                    var todo = TodoItem(title: title, priority: priority, importance: importance, dueDate: selectedDate, repeatRule: .none)
+                    var todo = TodoItem(
+                        title: title,
+                        priority: priority,
+                        importance: importance,
+                        dueDate: dueDate,
+                        dueMinutes: dueMinutes,
+                        repeatRule: .none
+                    )
                     todo.seriesId = todo.id
                     _ = try? await model.saveTodo(todo)
-                    model.showToast("已为 \(DateHelper.displayShort(selectedDate)) 添加待办")
+                    model.showToast("已添加待办：\(DateHelper.displayDateTime(dueDate, minutes: dueMinutes))")
                 }
             }
         }
@@ -205,28 +214,53 @@ struct LogsView: View {
                 .buttonStyle(.plain).helloPointer()
                 .help("选择日期")
                 .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
-                    VStack(spacing: 10) {
-                        DatePicker("选择日期", selection: $pickerDate, displayedComponents: .date)
-                            .datePickerStyle(.graphical)
-                            .labelsHidden()
-                            .environment(\.locale, Locale(identifier: "zh_CN"))
-                            .helloPointer()
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            Button("回到今天") {
-                                pickerDate = Date()
-                                showDatePicker = false
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("选择日期")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(helloText)
+                                Text("按日期浏览历史日志")
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(helloSecondary)
                             }
-                            .buttonStyle(.borderless).helloPointer()
-                            .foregroundStyle(helloAccent)
                             Spacer()
-                            Text(DateHelper.displayShort(selectedDate))
-                                .font(.system(size: 12))
-                                .foregroundStyle(helloSecondary)
+                            Text(DateHelper.displayDate(DateHelper.key(from: pickerDate)))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(helloAccent)
                         }
-                        .padding(.horizontal, 6)
+
+                        HelloMonthCalendar(
+                            selection: $pickerDate,
+                            markerKeys: Set(model.logs.map(\.date))
+                        )
+
+                        HStack(spacing: 8) {
+                            HelloQuickDateChip(title: "昨天") { setPickerDate(offsetDays: -1) }
+                            HelloQuickDateChip(title: "今天") { setPickerDate(key: DateHelper.todayKey()) }
+                            HelloQuickDateChip(title: "明天") { setPickerDate(offsetDays: 1) }
+                            Spacer()
+                        }
+
+                        Divider()
+
+                        HStack {
+                            HStack(spacing: 5) {
+                                Circle().fill(Color.gray.opacity(0.7)).frame(width: 5, height: 5)
+                                Text("有日志的日期会显示圆点")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(helloSecondary)
+                            }
+                            Spacer()
+                            Button("完成") { showDatePicker = false }
+                                .buttonStyle(.borderedProminent)
+                                .tint(helloAccent)
+                                .controlSize(.small)
+                                .helloPointer()
+                        }
                     }
-                    .padding(14)
-                    .frame(width: 310)
+                    .padding(20)
+                    .frame(width: 410)
                     .background(helloSurface)
                 }
 
@@ -366,6 +400,16 @@ struct LogsView: View {
         }
     }
 
+    private func setPickerDate(offsetDays: Int) {
+        setPickerDate(key: DateHelper.addDays(offsetDays, to: DateHelper.todayKey()))
+    }
+
+    private func setPickerDate(key: String) {
+        if let date = DateHelper.date(fromKey: key) {
+            pickerDate = date
+        }
+    }
+
     private func syncLogHighlight() {
         let dates = model.logs.map(\.date)
         if let current = highlightedLogDate, dates.contains(current) { return }
@@ -419,12 +463,42 @@ struct LogsView: View {
 
 struct AddTodoSheet: View {
     let initialDate: String
-    let onCreate: (String, TodoPriority, TodoImportance) -> Void
+    let onCreate: (String, TodoPriority, TodoImportance, String, Int) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var priority: TodoPriority = .medium
     @State private var importance: TodoImportance = .normal
+    @State private var dueDate: Date
+    @State private var dueTime: Date
+    @State private var showDeadlinePicker = false
     @State private var errorText = ""
+
+    init(
+        initialDate: String,
+        onCreate: @escaping (String, TodoPriority, TodoImportance, String, Int) -> Void
+    ) {
+        self.initialDate = initialDate
+        self.onCreate = onCreate
+        let baseDate = DateHelper.date(fromKey: initialDate) ?? Date()
+        _dueDate = State(initialValue: baseDate)
+        _dueTime = State(initialValue: Date())
+    }
+
+    private var deadlineLabel: String {
+        DateHelper.displayDateTime(
+            DateHelper.key(from: dueDate),
+            minutes: DateHelper.minutes(from: dueTime)
+        )
+    }
+
+    private var quickDates: [HelloQuickDateChoice] {
+        [
+            .day(title: "今天", offset: 0),
+            .day(title: "明天", offset: 1),
+            .nextMonday(title: "下周一"),
+            .day(title: "7 天后", offset: 7),
+        ]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -474,22 +548,48 @@ struct AddTodoSheet: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Image(systemName: "calendar")
-                    .font(.system(size: 12.5))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("截止时间")
+                    .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(helloSecondary)
-                Text("截止日期")
-                    .font(.system(size: 13))
-                    .foregroundStyle(helloSecondary)
-                Text(DateHelper.displayShort(initialDate))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(helloText)
-                Spacer()
+                Button {
+                    showDeadlinePicker.toggle()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(helloAccent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("截止时间")
+                                .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                            Text(deadlineLabel)
+                                .font(.system(size: 14.5, weight: .semibold))
+                                .foregroundStyle(helloText)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(helloSecondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).helloPointer()
+                .popover(isPresented: $showDeadlinePicker, arrowEdge: .bottom) {
+                    HelloDateTimePanel(
+                        title: "选择截止时间",
+                        subtitle: "日期与时间可在同一面板中调整",
+                        date: $dueDate,
+                        time: $dueTime,
+                        quickDates: quickDates,
+                        onDone: { showDeadlinePicker = false }
+                    )
+                }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
 
             if !errorText.isEmpty {
                 Text(errorText)
@@ -519,7 +619,13 @@ struct AddTodoSheet: View {
             errorText = "标题不能为空"
             return
         }
-        onCreate(trimmed, priority, importance)
+        onCreate(
+            trimmed,
+            priority,
+            importance,
+            DateHelper.key(from: dueDate),
+            DateHelper.minutes(from: dueTime)
+        )
         dismiss()
     }
 }

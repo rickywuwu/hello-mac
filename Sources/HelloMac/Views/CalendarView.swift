@@ -519,6 +519,9 @@ struct CalendarEditorSheet: View {
     @State private var dueDate = Date()
     @State private var dueTime = Date()
     @State private var showDeadlinePicker = false
+    @State private var showStartPicker = false
+    @State private var showEndPicker = false
+    @State private var showRepeatUntilPicker = false
     @State private var allDay = true
     @State private var startDate = Date()
     @State private var startTime = Date()
@@ -569,6 +572,80 @@ struct CalendarEditorSheet: View {
             DateHelper.key(from: dueDate),
             minutes: DateHelper.minutes(from: dueTime)
         )
+    }
+
+    private var eventStartLabel: String {
+        let key = DateHelper.key(from: startDate)
+        return allDay
+            ? DateHelper.displayShort(key)
+            : DateHelper.displayDateTime(key, minutes: DateHelper.minutes(from: startTime))
+    }
+
+    private var eventEndLabel: String {
+        let key = DateHelper.key(from: endDate)
+        return allDay
+            ? DateHelper.displayShort(key)
+            : DateHelper.displayDateTime(key, minutes: DateHelper.minutes(from: endTime))
+    }
+
+    private var deadlineQuickDates: [HelloQuickDateChoice] {
+        [
+            .day(title: "今天", offset: 0),
+            .day(title: "明天", offset: 1),
+            .nextMonday(title: "下周一"),
+            .day(title: "7 天后", offset: 7),
+        ]
+    }
+
+    private var eventStartQuickDates: [HelloQuickDateChoice] {
+        [
+            .day(title: "今天", offset: 0),
+            .day(title: "明天", offset: 1),
+            .nextMonday(title: "下周一"),
+            .day(title: "7 天后", offset: 7),
+        ]
+    }
+
+    private var eventEndQuickDates: [HelloQuickDateChoice] {
+        [
+            HelloQuickDateChoice(id: "same-as-start", title: "与开始同天", date: startDate),
+            .day(title: "明天", offset: 1),
+            .nextMonday(title: "下周一"),
+            .day(title: "7 天后", offset: 7),
+        ]
+    }
+
+    private var repeatUntilQuickDates: [HelloQuickDateChoice] {
+        [
+            .day(title: "一周后", offset: 7),
+            .addingMonths(title: "一个月后", months: 1),
+            .addingMonths(title: "三个月后", months: 3),
+        ]
+    }
+
+    private func eventTimeRow(icon: String, label: String, value: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(helloAccent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.system(size: 12))
+                    .foregroundStyle(helloSecondary)
+                Text(value)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(helloText)
+            }
+            Spacer()
+            Image(systemName: "chevron.down")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(helloSecondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(helloSurface, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+        .contentShape(Rectangle())
     }
 
     var body: some View {
@@ -662,38 +739,14 @@ struct CalendarEditorSheet: View {
                         }
                         .buttonStyle(.plain).helloPointer()
                         .popover(isPresented: $showDeadlinePicker, arrowEdge: .bottom) {
-                            VStack(spacing: 12) {
-                                DatePicker("截止日期", selection: $dueDate, displayedComponents: .date)
-                                    .datePickerStyle(.graphical)
-                                    .labelsHidden()
-                                    .environment(\.locale, Locale(identifier: "zh_CN"))
-                                    .helloPointer()
-                                Divider()
-                                HStack(spacing: 10) {
-                                    Label("时间", systemImage: "clock")
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(helloText)
-                                    Spacer()
-                                    DatePicker("", selection: $dueTime, displayedComponents: .hourAndMinute)
-                                        .labelsHidden()
-                                        .datePickerStyle(.field)
-                                        .helloPointer()
-                                }
-                                HStack {
-                                    Text(DateHelper.displayDateTime(DateHelper.key(from: dueDate), minutes: DateHelper.minutes(from: dueTime)))
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(helloSecondary)
-                                    Spacer()
-                                    Button("完成") { showDeadlinePicker = false }
-                                        .buttonStyle(.borderedProminent)
-                                        .tint(helloAccent)
-                                        .controlSize(.small)
-                                        .helloPointer()
-                                }
-                            }
-                            .padding(14)
-                            .frame(width: 310)
-                            .background(helloSurface)
+                            HelloDateTimePanel(
+                                title: "选择截止时间",
+                                subtitle: "日期与时间可在同一面板中调整",
+                                date: $dueDate,
+                                time: $dueTime,
+                                quickDates: deadlineQuickDates,
+                                onDone: { showDeadlinePicker = false }
+                            )
                         }
                     }
                 }
@@ -702,26 +755,59 @@ struct CalendarEditorSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 11).stroke(helloBorder, lineWidth: 1))
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("全天", isOn: $allDay)
-                        .toggleStyle(.switch).helloPointer()
-                        .font(.system(size: 13.5, weight: .medium))
-                    HStack(spacing: 14) {
-                        DatePicker("开始日期", selection: $startDate, displayedComponents: .date)
-                            .font(.system(size: 13.5))
-                        if !allDay {
-                            DatePicker("", selection: $startTime, displayedComponents: .hourAndMinute)
-                                .labelsHidden()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("时间范围")
+                                .font(.system(size: 13.5, weight: .medium))
+                            Text(allDay ? "全天日程" : "点击开始或结束时间进行设置")
+                                .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
                         }
                         Spacer()
+                        Toggle("全天", isOn: $allDay)
+                            .toggleStyle(.switch).helloPointer()
+                            .font(.system(size: 13.5))
                     }
-                    HStack(spacing: 14) {
-                        DatePicker("结束日期", selection: $endDate, displayedComponents: .date)
-                            .font(.system(size: 13.5))
-                        if !allDay {
-                            DatePicker("", selection: $endTime, displayedComponents: .hourAndMinute)
-                                .labelsHidden()
-                        }
-                        Spacer()
+                    Button {
+                        showStartPicker.toggle()
+                    } label: {
+                        eventTimeRow(
+                            icon: "play.circle",
+                            label: "开始",
+                            value: eventStartLabel
+                        )
+                    }
+                    .buttonStyle(.plain).helloPointer()
+                    .popover(isPresented: $showStartPicker, arrowEdge: .bottom) {
+                        HelloDateTimePanel(
+                            title: "选择开始时间",
+                            subtitle: allDay ? "选择开始日期" : "日期与时间可在同一面板中调整",
+                            date: $startDate,
+                            time: allDay ? nil : $startTime,
+                            quickDates: eventStartQuickDates,
+                            onDone: { showStartPicker = false }
+                        )
+                    }
+
+                    Button {
+                        showEndPicker.toggle()
+                    } label: {
+                        eventTimeRow(
+                            icon: "flag.circle",
+                            label: "结束",
+                            value: eventEndLabel
+                        )
+                    }
+                    .buttonStyle(.plain).helloPointer()
+                    .popover(isPresented: $showEndPicker, arrowEdge: .bottom) {
+                        HelloDateTimePanel(
+                            title: "选择结束时间",
+                            subtitle: allDay ? "选择结束日期" : "日期与时间可在同一面板中调整",
+                            date: $endDate,
+                            time: allDay ? nil : $endTime,
+                            quickDates: eventEndQuickDates,
+                            onDone: { showEndPicker = false }
+                        )
                     }
                 }
                 .padding(14)
@@ -777,9 +863,43 @@ struct CalendarEditorSheet: View {
                     Toggle("结束日期", isOn: $hasRepeatUntil)
                         .toggleStyle(.switch).helloPointer()
                         .font(.system(size: 13.5))
-                    if hasRepeatUntil {
-                        DatePicker("", selection: $repeatUntil, displayedComponents: .date)
-                            .labelsHidden()
+                }
+                if hasRepeatUntil {
+                    Button {
+                        showRepeatUntilPicker.toggle()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(helloAccent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("重复结束日期")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(helloSecondary)
+                                Text(DateHelper.displayShort(DateHelper.key(from: repeatUntil)))
+                                    .font(.system(size: 14.5, weight: .semibold))
+                                    .foregroundStyle(helloText)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(helloSecondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(helloSurface, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).helloPointer()
+                    .popover(isPresented: $showRepeatUntilPicker, arrowEdge: .bottom) {
+                        HelloDateTimePanel(
+                            title: "选择重复结束日期",
+                            subtitle: "到该日期后不再重复",
+                            date: $repeatUntil,
+                            quickDates: repeatUntilQuickDates,
+                            onDone: { showRepeatUntilPicker = false }
+                        )
                     }
                 }
                 if isEditing && editingEvent?.repeatRule != RepeatRule.none || isEditing && editingTodo?.repeatRule != RepeatRule.none {
@@ -832,6 +952,14 @@ struct CalendarEditorSheet: View {
         .onAppear {
             initialize()
             refreshNotificationPermission()
+            if ProcessInfo.processInfo.environment["HELLO_OPEN_DEADLINE_PICKER"] == "1" {
+                showDeadlinePicker = true
+            }
+        }
+        .onChange(of: startDate) { newValue in
+            if DateHelper.key(from: endDate) < DateHelper.key(from: newValue) {
+                endDate = newValue
+            }
         }
     }
 
@@ -889,6 +1017,18 @@ struct CalendarEditorSheet: View {
         guard !trimmed.isEmpty else {
             errorText = "标题不能为空"
             return
+        }
+        if !isTodo {
+            let startKey = DateHelper.key(from: startDate)
+            let endKey = DateHelper.key(from: endDate)
+            if endKey < startKey {
+                errorText = "结束日期不能早于开始日期"
+                return
+            }
+            if !allDay && startKey == endKey && DateHelper.minutes(from: endTime) <= DateHelper.minutes(from: startTime) {
+                errorText = "结束时间需晚于开始时间"
+                return
+            }
         }
         working = true
         defer { working = false }
