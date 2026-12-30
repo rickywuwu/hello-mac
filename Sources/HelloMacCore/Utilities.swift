@@ -216,10 +216,27 @@ public enum TextUtilities {
 
     public static func isValidQuickLinkURL(_ input: String) -> Bool {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let components = URLComponents(string: trimmed) else { return false }
+        // 允许 uTools 风格的 {query} 搜索模板占位符，校验时用临时词替换
+        let candidate = trimmed.replacingOccurrences(of: "{query}", with: "hello")
+        guard let components = URLComponents(string: candidate) else { return false }
         guard let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
         guard let host = components.host, !host.isEmpty else { return false }
         guard components.user == nil && components.password == nil else { return false }
         return true
+    }
+
+    /// 解析网页快开地址：支持多行 URL 与 {query} 搜索词替换
+    public static func resolveQuickLinkURLs(_ link: QuickLink, query: String? = nil) -> [URL] {
+        let encodedQuery: String = {
+            guard let query, !query.isEmpty else { return "" }
+            var allowed = CharacterSet.alphanumerics
+            allowed.insert(charactersIn: "-._~")
+            return query.addingPercentEncoding(withAllowedCharacters: allowed) ?? query
+        }()
+        return link.urlLines.compactMap { line in
+            let filled = line.replacingOccurrences(of: "{query}", with: encodedQuery)
+            guard isValidQuickLinkURL(filled), let url = URL(string: filled) else { return nil }
+            return url
+        }
     }
 }

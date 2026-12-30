@@ -315,11 +315,31 @@ final class AppModel: ObservableObject {
         quickLinks = try await repository.listQuickLinks()
     }
 
-    func openQuickLink(_ link: QuickLink) async throws {
-        guard TextUtilities.isValidQuickLinkURL(link.url), let url = URL(string: link.url) else {
+    /// 按网页快开配置打开单个 URL，指定浏览器不存在时自动回退系统默认浏览器
+    private func openQuickLinkURL(_ url: URL, bundleId: String) -> Bool {
+        if !bundleId.isEmpty, let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+            NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                if error != nil {
+                    _ = NSWorkspace.shared.open(url)
+                }
+            }
+            return true
+        }
+        return NSWorkspace.shared.open(url)
+    }
+
+    func openQuickLink(_ link: QuickLink, query: String? = nil) async throws {
+        let urls = TextUtilities.resolveQuickLinkURLs(link, query: query)
+        guard !urls.isEmpty else {
             throw HelloError("链接地址不合法")
         }
-        guard NSWorkspace.shared.open(url) else {
+        var opened = 0
+        for url in urls {
+            if openQuickLinkURL(url, bundleId: link.openAppBundleId) {
+                opened += 1
+            }
+        }
+        guard opened > 0 else {
             throw HelloError("无法打开链接，请检查系统默认浏览器")
         }
         try? await repository.markQuickLinkOpened(id: link.id)
@@ -334,9 +354,13 @@ final class AppModel: ObservableObject {
         }
         var opened = 0
         for link in targets {
-            guard TextUtilities.isValidQuickLinkURL(link.url), let url = URL(string: link.url) else { continue }
-            if NSWorkspace.shared.open(url) {
+            let urls = TextUtilities.resolveQuickLinkURLs(link)
+            var linkOpened = false
+            for url in urls where openQuickLinkURL(url, bundleId: link.openAppBundleId) {
                 opened += 1
+                linkOpened = true
+            }
+            if linkOpened {
                 try? await repository.markQuickLinkOpened(id: link.id)
             }
         }

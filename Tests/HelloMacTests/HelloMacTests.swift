@@ -180,15 +180,34 @@ final class HelloMacTests: XCTestCase {
         let database = try Database(url: dbURL)
         let repo = Repository(database: database)
         let version = try database.sync { try $0.userVersion() }
-        XCTAssertEqual(version, 2)
+        XCTAssertEqual(version, 3)
         let oldLinks = try await repo.listQuickLinks()
         XCTAssertEqual(oldLinks.first?.enabled, true)
+        XCTAssertEqual(oldLinks.first?.isGeneralSearch, false)
+        XCTAssertEqual(oldLinks.first?.openMultiple, false)
         var link = try await repo.saveQuickLink(QuickLink(name: "New", url: "https://example.org", group: "G"))
         XCTAssertTrue(link.enabled)
         link.enabled = false
+        link.isGeneralSearch = true
+        link.openMultiple = true
+        link.url = "https://www.baidu.com/s?wd={query}\nhttps://www.google.com/search?q={query}"
+        link.openAppBundleId = "com.apple.Safari"
+        link.iconColorHex = "3370FF"
         _ = try await repo.saveQuickLink(link)
         let listed = try await repo.listQuickLinks()
-        XCTAssertEqual(listed.first(where: { $0.id == link.id })?.enabled, false)
+        let saved = listed.first(where: { $0.id == link.id })
+        XCTAssertEqual(saved?.enabled, false)
+        XCTAssertEqual(saved?.isGeneralSearch, true)
+        XCTAssertEqual(saved?.openMultiple, true)
+        XCTAssertEqual(saved?.openAppBundleId, "com.apple.Safari")
+        XCTAssertEqual(saved?.iconColorHex, "3370FF")
+
+        XCTAssertTrue(TextUtilities.isValidQuickLinkURL("https://www.baidu.com/s?wd={query}"))
+        let template = QuickLink(name: "百度", url: "https://www.baidu.com/s?wd={query}", isGeneralSearch: true)
+        let resolved = TextUtilities.resolveQuickLinkURLs(template, query: "你好 & hi")
+        XCTAssertEqual(resolved.first?.absoluteString.contains("wd=%E4%BD%A0%E5%A5%BD%20%26%20hi"), true)
+        let multi = QuickLink(name: "多网页", url: "https://a.example.com\nhttps://b.example.com", openMultiple: true)
+        XCTAssertEqual(TextUtilities.resolveQuickLinkURLs(multi).count, 2)
     }
 
     func testQuickLinksAndBackupRestore() async throws {

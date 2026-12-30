@@ -360,6 +360,14 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
     public var createdAt: String
     public var updatedAt: String
     public var enabled: Bool
+    /// 设为通用搜索：快速打开中输入任意内容时都匹配该搜索
+    public var isGeneralSearch: Bool
+    /// 同时打开多个网页：url 字段按行保存多个地址
+    public var openMultiple: Bool
+    /// 打开方式：指定浏览器 Bundle ID，空值走系统默认浏览器
+    public var openAppBundleId: String
+    /// 图标颜色（十六进制），空值按名称自动生成
+    public var iconColorHex: String
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -370,7 +378,11 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
         lastOpenedAt: String? = nil,
         createdAt: String = DateHelper.nowISO(),
         updatedAt: String = DateHelper.nowISO(),
-        enabled: Bool = true
+        enabled: Bool = true,
+        isGeneralSearch: Bool = false,
+        openMultiple: Bool = false,
+        openAppBundleId: String = "",
+        iconColorHex: String = ""
     ) {
         self.id = id
         self.name = name
@@ -381,6 +393,24 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.enabled = enabled
+        self.isGeneralSearch = isGeneralSearch
+        self.openMultiple = openMultiple
+        self.openAppBundleId = openAppBundleId
+        self.iconColorHex = iconColorHex
+    }
+
+    /// 拆分为待打开的地址列表
+    public var urlLines: [String] {
+        if openMultiple {
+            return url.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? [] : [trimmed]
+    }
+
+    /// 是否包含 `{query}` 搜索模板
+    public var isSearchTemplate: Bool {
+        urlLines.contains { $0.contains("{query}") }
     }
 }
 

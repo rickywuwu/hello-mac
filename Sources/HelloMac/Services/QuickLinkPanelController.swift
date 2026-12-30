@@ -11,7 +11,7 @@ enum QuickResultKind {
 }
 
 enum QuickResultAction {
-    case openLink(QuickLink)
+    case openLink(QuickLink, String?)
     case launchGroup(String)
     case openLog(String)
     case openTodo(String)
@@ -25,6 +25,7 @@ struct QuickResult: Identifiable {
     let subtitle: String
     let symbol: String
     let action: QuickResultAction
+    var tintHex: String? = nil
 }
 
 @MainActor
@@ -73,26 +74,47 @@ final class QuickLinkPanelModel: ObservableObject {
             keyword.isEmpty || text.lowercased().contains(keyword)
         }
 
-        let filteredLinks = enabledLinks.filter { link in
-            let host = URL(string: link.url)?.host ?? ""
-            return matches(link.name) || matches(link.url) || matches(link.group) || matches(host)
+        func linkHost(_ link: QuickLink) -> String {
+            let probe = (link.urlLines.first ?? link.url).replacingOccurrences(of: "{query}", with: "hello")
+            return URL(string: probe)?.host ?? link.url
         }
-        let sortedLinks = filteredLinks.sorted { a, b in
-            let ao = a.lastOpenedAt ?? "", bo = b.lastOpenedAt ?? ""
-            if ao != bo { return ao > bo }
-            if a.group != b.group { return a.group.localizedCaseInsensitiveCompare(b.group) == .orderedAscending }
-            if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
-            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        func sortLinks(_ items: [QuickLink]) -> [QuickLink] {
+            items.sorted { a, b in
+                let ao = a.lastOpenedAt ?? "", bo = b.lastOpenedAt ?? ""
+                if ao != bo { return ao > bo }
+                if a.group != b.group { return a.group.localizedCaseInsensitiveCompare(b.group) == .orderedAscending }
+                if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
         }
-        for link in sortedLinks.prefix(24) {
+
+        let matchedLinks = enabledLinks.filter { link in
+            matches(link.name) || matches(link.url) || matches(link.group) || matches(linkHost(link))
+        }
+        let matchedIDs = Set(matchedLinks.map(\.id))
+        // 通用搜索：URL 含 {query} 且开启「设为通用搜索」时，输入任意内容都会出现
+        let fallbackLinks = raw.isEmpty ? [] : enabledLinks.filter {
+            !matchedIDs.contains($0.id) && $0.isGeneralSearch && $0.isSearchTemplate
+        }
+        let orderedLinks = sortLinks(matchedLinks) + sortLinks(fallbackLinks)
+        for link in orderedLinks.prefix(24) {
+            let subtitle: String
+            if link.isSearchTemplate && !raw.isEmpty {
+                subtitle = "搜索「\(raw)」"
+            } else if link.openMultiple && link.urlLines.count > 1 {
+                subtitle = "\(linkHost(link)) 等 \(link.urlLines.count) 个网页"
+            } else {
+                subtitle = linkHost(link)
+            }
             next.append(
                 QuickResult(
                     id: "link-\(link.id)",
                     kind: .website,
                     title: link.name,
-                    subtitle: URL(string: link.url)?.host ?? link.url,
+                    subtitle: subtitle,
                     symbol: "globe",
-                    action: .openLink(link)
+                    action: .openLink(link, raw.isEmpty ? nil : raw),
+                    tintHex: link.iconColorHex
                 )
             )
         }
@@ -364,7 +386,12 @@ struct QuickLinkPanelView: View {
         let iconBackground: Color
         switch result.kind {
         case .category: iconBackground = helloAccent
-        default: iconBackground = tileColor(for: result.title)
+        default:
+            if let hex = result.tintHex, let custom = quickLinkHexColor(hex) {
+                iconBackground = custom
+            } else {
+                iconBackground = tileColor(for: result.title)
+            }
         }
         return Button {
             onActivate(result)
@@ -545,9 +572,9 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
         Task { [weak self] in
             guard let self else { return }
             switch result.action {
-            case .openLink(let link):
+            case .openLink(let link, let query):
                 do {
-                    try await self.appModel.openQuickLink(link)
+                    try await self.appModel.openQuickLink(link, query: query)
                 } catch {
                     self.appModel.showToast(error.localizedDescription)
                 }

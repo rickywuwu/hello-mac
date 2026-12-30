@@ -2,7 +2,7 @@
 
 Hello macOS 是 Hello 工作台的独立原生应用，使用 Swift + SwiftUI + AppKit 编写，富文本笔记使用单个 WKWebView + wangEditor 5，数据保存在本机系统 SQLite3。原 Tauri 版本已完全移除，旧源码可从 Git 历史找回，不再迁移旧版数据。
 
-- 版本：V0.1.1
+- 版本：V0.1.2
 - 作者：Ricky
 - 最低系统：macOS 13+
 - 仓库：[rickywuwu/hello-mac](https://github.com/rickywuwu/hello-mac)
@@ -25,6 +25,7 @@ Mac 原生版与 Chrome 端不共享运行时数据库，也不做历史数据�
 - 界面风格：参考飞书文档的清爽白底、蓝色主色、柔和边框与悬浮格式条，内容区居中留白
 - 待办：优先级（低/中/高）、重要程度（普通/重要/紧急）、快捷截止时间、完成状态与重复发生完成记录
 - 快速打开 / 网页快开：管理网站分类、启用/停用、URL 校验（仅 HTTP/HTTPS）、分类一键启动；全局快捷键（默认 ⌘⇧K）浮层统一搜索**日志、待办、笔记、网站**，选中后跳转对应页面或直接打开浏览器，前台双击 Command 唤起；浮层网格/列表与网页快开列表页均支持 `↑↓←→` 选择、`↩` 打开
+- 网页快开（仿 uTools）：分类下拉、快开名称、网页地址、本地图标配色/获取图标、`{query}` 搜索模板、设为通用搜索（任意输入均可匹配）、打开方式（系统默认或指定浏览器，找不到自动回退）、同时打开多个网页（多行 URL）
 - 设置：主题跟随系统/浅色/深色、问候语称呼、快捷键、通知权限指引、SQLite 快照备份与恢复、Markdown 归档导出
 - 窗口与驻留：关闭主窗口保留进程，菜单栏可恢复窗口、打开快捷链接、退出；⌘Q 退出前等待保存
 
@@ -99,12 +100,12 @@ HELLO_ADHOC=1 ./Scripts/build-dmg.sh
 
 ```text
 build/Hello.app
-build/Hello-0.1.1.dmg
+build/Hello-0.1.2.dmg
 ```
 
 安装：
 
-1. 双击打开 `build/Hello-0.1.1.dmg`。
+1. 双击打开 `build/Hello-0.1.2.dmg`。
 2. 将 `Hello.app` 拖入 `Applications`。
 3. 正式签名并公证的版本可直接双击打开；若使用 `HELLO_ADHOC=1` 内部构建，首次打开需在 Finder 中右键 `Hello.app` → 打开。
 

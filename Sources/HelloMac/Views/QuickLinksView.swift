@@ -1,5 +1,28 @@
+import AppKit
 import HelloMacCore
 import SwiftUI
+
+let quickLinkPaletteHex = ["3370FF", "00B96B", "7B61FF", "FF7D00", "F54A45", "14C9C9"]
+
+/// 根据文本生成稳定的默认图标颜色
+func quickLinkAutoColorHex(for key: String) -> String {
+    let sum = key.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
+    return quickLinkPaletteHex[sum % quickLinkPaletteHex.count]
+}
+
+/// 将十六进制颜色转换为 SwiftUI Color
+func quickLinkHexColor(_ hex: String) -> Color? {
+    let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted).uppercased()
+    guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else { return nil }
+    let r = Double((value >> 16) & 0xFF) / 255.0
+    let g = Double((value >> 8) & 0xFF) / 255.0
+    let b = Double(value & 0xFF) / 255.0
+    return Color(red: r, green: g, blue: b)
+}
+
+func quickLinkIconColor(hex: String, fallback: String) -> Color {
+    quickLinkHexColor(hex) ?? quickLinkHexColor(quickLinkAutoColorHex(for: fallback)) ?? helloAccent
+}
 
 struct QuickLinksView: View {
     @EnvironmentObject var model: AppModel
@@ -53,7 +76,12 @@ struct QuickLinksView: View {
             }
         }
         .background(helloCanvas)
-        .onAppear { syncSelection() }
+        .onAppear {
+            syncSelection()
+            if ProcessInfo.processInfo.environment["HELLO_OPEN_QUICK_EDITOR"] == "1" {
+                isCreating = true
+            }
+        }
         .onChange(of: query) { _ in syncSelection() }
         .onChange(of: selectedCategory) { _ in syncSelection() }
         .onChange(of: model.quickLinks.map(\.id)) { _ in syncSelection() }
@@ -229,7 +257,7 @@ struct QuickLinksView: View {
         return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 9)
-                    .fill(iconColor(for: link.name))
+                    .fill(quickLinkIconColor(hex: link.iconColorHex, fallback: link.name))
                 Image(systemName: "globe")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(.white)
@@ -242,15 +270,18 @@ struct QuickLinksView: View {
                         .foregroundStyle(helloText)
                         .lineLimit(1)
                     if !link.group.isEmpty {
-                        Text(link.group)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(helloSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(helloSidebar, in: Capsule())
+                        rowTag(link.group, color: helloSecondary)
+                    }
+                    if link.isGeneralSearch {
+                        rowTag("通用搜索", color: helloAccent)
+                    } else if link.isSearchTemplate {
+                        rowTag("搜索模板", color: helloAccent)
+                    }
+                    if link.openMultiple {
+                        rowTag("多网页", color: .orange)
                     }
                 }
-                Text(link.url)
+                Text(rowSubtitle(link))
                     .font(.system(size: 11.5))
                     .foregroundStyle(helloSecondary)
                     .lineLimit(1)
@@ -404,18 +435,45 @@ struct QuickLinksView: View {
         .overlay(alignment: .top) { Rectangle().fill(helloBorder).frame(height: 1) }
     }
 
-    private func iconColor(for name: String) -> Color {
-        let palette: [Color] = [
-            Color(red: 0.2, green: 0.44, blue: 1.0),
-            Color(red: 0.0, green: 0.72, blue: 0.42),
-            Color(red: 0.48, green: 0.38, blue: 1.0),
-            Color(red: 1.0, green: 0.49, blue: 0.0),
-            Color(red: 0.96, green: 0.29, blue: 0.27),
-            Color(red: 0.08, green: 0.79, blue: 0.79),
-        ]
-        let sum = name.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
-        return palette[sum % palette.count]
+    private func rowTag(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 10.5))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background((color == helloSecondary ? helloSidebar : color.opacity(0.12)), in: Capsule())
+            .lineLimit(1)
     }
+
+    private func rowSubtitle(_ link: QuickLink) -> String {
+        if link.openMultiple && link.urlLines.count > 1 {
+            let first = link.urlLines.first ?? link.url
+            return "\(first) 等 \(link.urlLines.count) 个网页"
+        }
+        return link.url
+    }
+}
+
+struct QuickLinkBrowserOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+}
+
+/// 枚举系统已安装的浏览器（默认浏览器 + 可处理 https 的应用）
+func installedQuickLinkBrowsers() -> [QuickLinkBrowserOption] {
+    guard let probe = URL(string: "https://example.com") else { return [] }
+    let appURLs = NSWorkspace.shared.urlsForApplications(toOpen: probe)
+    var seen = Set<String>()
+    var result: [QuickLinkBrowserOption] = []
+    for appURL in appURLs {
+        guard let bundleId = Bundle(url: appURL)?.bundleIdentifier else { continue }
+        guard seen.insert(bundleId).inserted else { continue }
+        let displayName = (Bundle(url: appURL)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (Bundle(url: appURL)?.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? appURL.deletingPathExtension().lastPathComponent
+        result.append(QuickLinkBrowserOption(id: bundleId, name: displayName))
+    }
+    return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 }
 
 struct QuickLinkEditorSheet: View {
@@ -424,53 +482,427 @@ struct QuickLinkEditorSheet: View {
     let link: QuickLink?
     var defaultGroup: String = ""
     let onSave: (QuickLink) -> Void
+
     @State private var name = ""
-    @State private var urlString = ""
+    @State private var urlText = ""
     @State private var group = ""
+    @State private var isCreatingGroup = false
+    @State private var newGroup = ""
+    @State private var isGeneralSearch = false
+    @State private var openMultiple = false
+    @State private var openAppBundleId = ""
+    @State private var iconColorHex = ""
+    @State private var browsers: [QuickLinkBrowserOption] = []
+    @State private var showGroupMenu = false
+    @State private var showOpenModeMenu = false
     @State private var errorText = ""
     @State private var initialized = false
 
+    private var groupOptions: [String] {
+        var values = Set(model.quickLinks.map(\.group).filter { !$0.isEmpty })
+        if !defaultGroup.isEmpty { values.insert(defaultGroup) }
+        if !group.isEmpty { values.insert(group) }
+        return values.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    private var effectiveGroup: String {
+        if isCreatingGroup {
+            return newGroup.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return group
+    }
+
+    private var hasQueryTemplate: Bool {
+        urlText.contains("{query}")
+    }
+
+    private var iconFallbackKey: String {
+        let firstLine = urlText.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let host = URL(string: firstLine.replacingOccurrences(of: "{query}", with: "hello"))?.host ?? ""
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty { return name }
+        return host.isEmpty ? firstLine : host
+    }
+
+    private var openModeLabel: String {
+        if openAppBundleId.isEmpty { return "系统默认浏览器打开" }
+        return browsers.first(where: { $0.id == openAppBundleId })?.name ?? "系统默认浏览器打开"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(link == nil ? "新增网页快开" : "编辑网页快开").font(.system(size: 16, weight: .semibold))
-            TextField("名称（可选，默认取主机名）", text: $name).textFieldStyle(.roundedBorder)
-            TextField("https://example.com", text: $urlString).textFieldStyle(.roundedBorder)
-            TextField("分类（可选，例如：开发工具）", text: $group).textFieldStyle(.roundedBorder)
-            if !errorText.isEmpty {
-                Text(errorText).font(.system(size: 12)).foregroundStyle(.red)
-            }
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
+                Text(link == nil ? "新增网页快开" : "编辑网页快开")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(helloText)
+                Spacer()
+                Text("网页快开")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(helloAccent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(helloAccentSoft, in: Capsule())
+            }
+
+            // 分类选择
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    showGroupMenu = true
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("分类").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
+                            Text(effectiveGroup.isEmpty ? "未分组" : effectiveGroup)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(helloText)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(helloSecondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showGroupMenu, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        dropdownItem("未分组", selected: group.isEmpty && !isCreatingGroup) {
+                            group = ""
+                            isCreatingGroup = false
+                            showGroupMenu = false
+                        }
+                        ForEach(groupOptions, id: \.self) { option in
+                            dropdownItem(option, selected: group == option && !isCreatingGroup) {
+                                group = option
+                                isCreatingGroup = false
+                                showGroupMenu = false
+                            }
+                        }
+                        Divider().padding(.vertical, 4)
+                        dropdownItem("新建分类…", icon: "folder.badge.plus", selected: false) {
+                            isCreatingGroup = true
+                            newGroup = ""
+                            showGroupMenu = false
+                        }
+                    }
+                    .padding(6)
+                    .frame(minWidth: 230)
+                    .background(helloSurface)
+                }
+
+                if isCreatingGroup {
+                    TextField("输入新分类名称", text: $newGroup)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloAccent.opacity(0.45), lineWidth: 1))
+                }
+            }
+
+            // 图标 + 快开名称
+            HStack(alignment: .center, spacing: 14) {
+                Button {
+                    cycleIconColor()
+                } label: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(quickLinkIconColor(hex: iconColorHex, fallback: iconFallbackKey))
+                        Image(systemName: "globe")
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 52, height: 52)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "photo")
+                            .font(.system(size: 8.5, weight: .medium))
+                            .foregroundStyle(helloSecondary)
+                            .frame(width: 18, height: 18)
+                            .background(helloSurface, in: Circle())
+                            .overlay(Circle().stroke(helloBorder, lineWidth: 1))
+                            .offset(x: 4, y: 4)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help("点击更换图标颜色")
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("快开名称").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
+                    TextField("输入快开名称", text: $name)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 10)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                }
+            }
+
+            // 网页地址 + 获取图标
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .top, spacing: 8) {
+                    Group {
+                        if openMultiple {
+                            ZStack(alignment: .topLeading) {
+                                if urlText.isEmpty {
+                                    Text("输入网页地址，每行一个，例如 https://…")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(helloSecondary)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 10)
+                                }
+                                TextEditor(text: $urlText)
+                                    .font(.system(size: 13))
+                                    .scrollContentBackground(.hidden)
+                                    .padding(6)
+                                    .frame(height: 96)
+                            }
+                        } else {
+                            TextField("输入网页地址，例如 https://…", text: $urlText)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13.5))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 10)
+                        }
+                    }
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+
+                    Button {
+                        refreshIconFromInput()
+                    } label: {
+                        Label("获取图标", systemImage: "photo.badge.plus")
+                            .font(.system(size: 12))
+                            .foregroundStyle(helloAccent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 9)
+                            .background(helloAccentSoft.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .help("根据网址生成图标配色（本地生成）")
+                }
+                Text(openMultiple
+                     ? "每行一个网页地址，打开时将同时打开全部网页；搜索词可用 {query} 占位。"
+                     : "如需设置成搜索，请将网页地址中搜索词替换为 \"{query}\"。例如：https://www.baidu.com/s?wd={query}")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // 通用搜索
+            Toggle(isOn: $isGeneralSearch) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("设为通用搜索")
+                        .font(.system(size: 13))
+                        .foregroundStyle(helloText)
+                    Text("像「百度搜索」一样，在快速打开中输入任意内容即可匹配显示该搜索")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(helloSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.checkbox)
+            .disabled(!hasQueryTemplate)
+            .opacity(hasQueryTemplate ? 1 : 0.55)
+            .onChange(of: urlText) { _ in
+                if !hasQueryTemplate { isGeneralSearch = false }
+            }
+
+            // 打开方式
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    showOpenModeMenu = true
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("打开方式").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
+                            Text(openModeLabel)
+                                .font(.system(size: 13.5))
+                                .foregroundStyle(helloText)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(helloSecondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showOpenModeMenu, arrowEdge: .bottom) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 2) {
+                            dropdownItem("系统默认浏览器打开", selected: openAppBundleId.isEmpty) {
+                                openAppBundleId = ""
+                                showOpenModeMenu = false
+                            }
+                            if !browsers.isEmpty {
+                                Divider().padding(.vertical, 4)
+                                ForEach(browsers) { browser in
+                                    dropdownItem(browser.name, selected: openAppBundleId == browser.id) {
+                                        openAppBundleId = browser.id
+                                        showOpenModeMenu = false
+                                    }
+                                }
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .frame(width: 260)
+                    .frame(maxHeight: 280)
+                    .background(helloSurface)
+                }
+
+                Text("若未找到对应浏览器，将自动使用系统默认浏览器打开")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary)
+            }
+
+            // 同时打开多个网页
+            Toggle(isOn: $openMultiple) {
+                Text("同时打开多个网页")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloText)
+            }
+            .toggleStyle(.checkbox)
+
+            if !errorText.isEmpty {
+                Text(errorText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }
-                Button("保存") {
-                    let trimmedURL = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard TextUtilities.isValidQuickLinkURL(trimmedURL) else {
-                        errorText = "请输入合法的 HTTP(S) 地址（需包含主机名，不能包含账号密码）"
-                        return
-                    }
-                    var item = link ?? QuickLink(name: name, url: trimmedURL, group: group)
-                    item.name = name
-                    item.url = trimmedURL
-                    item.group = group
-                    onSave(item)
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(helloAccent)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloText)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(helloSurface, in: RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(helloBorder, lineWidth: 1))
+                Button("确定") { save() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 7)
+                    .background(helloAccent, in: RoundedRectangle(cornerRadius: 7))
             }
+            .padding(.top, 2)
         }
-        .padding(22)
-        .frame(width: 460)
+        .padding(24)
+        .frame(width: 600)
+        .background(helloSurface)
         .onAppear {
+            browsers = installedQuickLinkBrowsers()
             guard !initialized else { return }
             initialized = true
             if let link {
                 name = link.name
-                urlString = link.url
+                urlText = link.url
                 group = link.group
+                isGeneralSearch = link.isGeneralSearch
+                openMultiple = link.openMultiple
+                openAppBundleId = link.openAppBundleId
+                iconColorHex = link.iconColorHex
             } else {
                 group = defaultGroup
             }
         }
+    }
+
+    private func dropdownItem(_ title: String, icon: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: selected ? "checkmark" : "circle")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(selected ? helloAccent : Color.clear)
+                    .frame(width: 14)
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 11))
+                        .foregroundStyle(helloSecondary)
+                        .frame(width: 14)
+                }
+                Text(title)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(helloText)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(selected ? helloAccentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func cycleIconColor() {
+        let current = iconColorHex.isEmpty ? quickLinkAutoColorHex(for: iconFallbackKey) : iconColorHex.uppercased()
+        let index = quickLinkPaletteHex.firstIndex(where: { $0.uppercased() == current }) ?? -1
+        iconColorHex = quickLinkPaletteHex[(index + 1) % quickLinkPaletteHex.count]
+    }
+
+    private func refreshIconFromInput() {
+        let key: String
+        let firstLine = urlText.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let host = URL(string: firstLine.replacingOccurrences(of: "{query}", with: "hello"))?.host, !host.isEmpty {
+            key = host
+        } else if !name.trimmingCharacters(in: .whitespaces).isEmpty {
+            key = name
+        } else {
+            key = firstLine
+        }
+        iconColorHex = quickLinkAutoColorHex(for: key)
+    }
+
+    private func save() {
+        let lines: [String]
+        if openMultiple {
+            lines = urlText.components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        } else {
+            lines = [urlText.trimmingCharacters(in: .whitespacesAndNewlines)]
+        }
+        guard !lines.isEmpty, lines.allSatisfy({ !$0.isEmpty }) else {
+            errorText = "请输入网页地址"
+            return
+        }
+        guard lines.allSatisfy({ TextUtilities.isValidQuickLinkURL($0) }) else {
+            errorText = "请输入合法的 HTTP(S) 地址（需包含主机名，不能包含账号密码），支持使用 {query} 作为搜索词"
+            return
+        }
+        if isGeneralSearch && !urlText.contains("{query}") {
+            errorText = "设为通用搜索前，请在网页地址中包含 {query} 搜索词"
+            return
+        }
+        let finalGroup = effectiveGroup
+        if isCreatingGroup && finalGroup.isEmpty {
+            errorText = "请输入新分类名称"
+            return
+        }
+        let finalName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var item = link ?? QuickLink(name: finalName, url: lines[0], group: finalGroup)
+        item.name = finalName
+        item.url = openMultiple ? lines.joined(separator: "\n") : lines[0]
+        item.group = finalGroup
+        item.isGeneralSearch = isGeneralSearch
+        item.openMultiple = openMultiple
+        item.openAppBundleId = openAppBundleId
+        item.iconColorHex = iconColorHex
+        onSave(item)
+        dismiss()
     }
 }

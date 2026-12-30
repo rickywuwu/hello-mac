@@ -273,7 +273,7 @@ public final class Database {
         }
     }
 
-    public static let currentVersion = 2
+    public static let currentVersion = 3
 }
 
 extension SQLiteConnection {
@@ -400,7 +400,11 @@ extension SQLiteConnection {
                     last_opened_at TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
-                    enabled INTEGER NOT NULL DEFAULT 1
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    is_general_search INTEGER NOT NULL DEFAULT 0,
+                    open_multiple INTEGER NOT NULL DEFAULT 0,
+                    open_app_bundle_id TEXT NOT NULL DEFAULT '',
+                    icon_color TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS idx_quick_links_sort ON quick_links(group_name, sort_order);
                 CREATE TABLE IF NOT EXISTS settings (
@@ -416,11 +420,23 @@ extension SQLiteConnection {
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("createdAt"), .text(now)])
                 try setUserVersion(Database.currentVersion)
             }
-        } else if version == 1 {
-            // v2：网页快开支持启用/停用与分类启动
-            try transaction {
-                try execute("ALTER TABLE quick_links ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;")
-                try setUserVersion(2)
+        } else {
+            if version < 2 {
+                // v2：网页快开支持启用/停用与分类启动
+                try transaction {
+                    try execute("ALTER TABLE quick_links ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;")
+                    try setUserVersion(2)
+                }
+            }
+            if version < 3 {
+                // v3：网页快开支持通用搜索、{query} 模板打开方式、多网页同时打开与自定义图标颜色
+                try transaction {
+                    try execute("ALTER TABLE quick_links ADD COLUMN is_general_search INTEGER NOT NULL DEFAULT 0;")
+                    try execute("ALTER TABLE quick_links ADD COLUMN open_multiple INTEGER NOT NULL DEFAULT 0;")
+                    try execute("ALTER TABLE quick_links ADD COLUMN open_app_bundle_id TEXT NOT NULL DEFAULT '';")
+                    try execute("ALTER TABLE quick_links ADD COLUMN icon_color TEXT NOT NULL DEFAULT '';")
+                    try setUserVersion(3)
+                }
             }
         }
     }

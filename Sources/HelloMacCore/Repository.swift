@@ -577,28 +577,46 @@ public final class Repository: @unchecked Sendable {
         QuickLink(
             id: row.text(0), name: row.text(1), url: row.text(2), group: row.text(3),
             sortOrder: row.int(4), lastOpenedAt: row.optionalText(5), createdAt: row.text(6), updatedAt: row.text(7),
-            enabled: row.int(8) != 0
+            enabled: row.int(8) != 0,
+            isGeneralSearch: row.int(9) != 0,
+            openMultiple: row.int(10) != 0,
+            openAppBundleId: row.text(11),
+            iconColorHex: row.text(12)
         )
     }
 
     public func listQuickLinks() async throws -> [QuickLink] {
         try await database.async { db in
-            try db.query("SELECT id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled FROM quick_links ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE;") { row in
+            try db.query("SELECT id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled, is_general_search, open_multiple, open_app_bundle_id, icon_color FROM quick_links ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE;") { row in
                 self.mapQuickLink(row)
             }
         }
     }
 
     public func saveQuickLink(_ link: QuickLink) async throws -> QuickLink {
-        guard TextUtilities.isValidQuickLinkURL(link.url) else {
+        let candidateLines: [String]
+        if link.openMultiple {
+            candidateLines = link.url.components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        } else {
+            candidateLines = [link.url.trimmingCharacters(in: .whitespacesAndNewlines)]
+        }
+        guard !candidateLines.isEmpty, candidateLines.allSatisfy({ TextUtilities.isValidQuickLinkURL($0) }) else {
             throw HelloError("请输入合法的 HTTP(S) 地址（需包含主机名，不能包含账号密码）")
         }
         var item = link
         item.name = link.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        item.url = link.url.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.url = link.openMultiple ? candidateLines.joined(separator: "\n") : (candidateLines.first ?? "")
         item.group = link.group.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.openAppBundleId = link.openAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        item.iconColorHex = link.iconColorHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !item.isSearchTemplate {
+            item.isGeneralSearch = false
+        }
         if item.name.isEmpty {
-            item.name = URL(string: item.url)?.host ?? item.url
+            let probe = (candidateLines.first ?? "").replacingOccurrences(of: "{query}", with: "hello")
+            item.name = URL(string: probe)?.host ?? item.url
         }
         item.updatedAt = DateHelper.nowISO()
         let saved = try await database.async { db -> QuickLink in
@@ -609,16 +627,19 @@ public final class Repository: @unchecked Sendable {
                 next.sortOrder = order
             }
             try db.execute("""
-            INSERT INTO quick_links(id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO quick_links(id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled, is_general_search, open_multiple, open_app_bundle_id, icon_color)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               name = excluded.name, url = excluded.url, group_name = excluded.group_name,
               sort_order = excluded.sort_order, last_opened_at = excluded.last_opened_at,
-              updated_at = excluded.updated_at, enabled = excluded.enabled;
+              updated_at = excluded.updated_at, enabled = excluded.enabled,
+              is_general_search = excluded.is_general_search, open_multiple = excluded.open_multiple,
+              open_app_bundle_id = excluded.open_app_bundle_id, icon_color = excluded.icon_color;
             """, [
                 .text(next.id), .text(next.name), .text(next.url), .text(next.group), .int(next.sortOrder),
                 next.lastOpenedAt.map { .text($0) } ?? .null, .text(next.createdAt), .text(next.updatedAt),
-                .int(next.enabled ? 1 : 0)
+                .int(next.enabled ? 1 : 0), .int(next.isGeneralSearch ? 1 : 0), .int(next.openMultiple ? 1 : 0),
+                .text(next.openAppBundleId), .text(next.iconColorHex)
             ])
             return next
         }
