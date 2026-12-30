@@ -24,6 +24,27 @@ func quickLinkIconColor(hex: String, fallback: String) -> Color {
     quickLinkHexColor(hex) ?? quickLinkHexColor(quickLinkAutoColorHex(for: fallback)) ?? helloAccent
 }
 
+/// 网页快开图标缓存：同一份图标二进制只解码一次，避免列表滚动或搜索时反复解码
+final class QuickLinkIconCache {
+    static let shared = QuickLinkIconCache()
+    private let cache = NSCache<NSData, NSImage>()
+
+    private init() {
+        cache.countLimit = 200
+    }
+
+    func image(for data: Data?) -> NSImage? {
+        guard let data, !data.isEmpty else { return nil }
+        let key = data as NSData
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+        guard let image = NSImage(data: data) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+}
+
 /// 网页快开图标：优先展示从网站抓取的真实图标，否则使用本地生成的彩色地球图标
 struct QuickLinkIconBadge: View {
     let iconData: Data?
@@ -33,7 +54,7 @@ struct QuickLinkIconBadge: View {
 
     var body: some View {
         ZStack {
-            if let iconData, let image = NSImage(data: iconData) {
+            if let image = QuickLinkIconCache.shared.image(for: iconData) {
                 RoundedRectangle(cornerRadius: size * 0.26)
                     .fill(helloSurface)
                 Image(nsImage: image)
@@ -664,7 +685,7 @@ struct QuickLinkEditorSheet: View {
                     cycleIconColor()
                 } label: {
                     ZStack {
-                        if let iconData, let nsImage = NSImage(data: iconData) {
+                        if let nsImage = QuickLinkIconCache.shared.image(for: iconData) {
                             RoundedRectangle(cornerRadius: 12)
                                 .fill(helloSurface)
                             Image(nsImage: nsImage)

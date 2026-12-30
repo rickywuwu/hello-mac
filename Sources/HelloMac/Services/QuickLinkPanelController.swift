@@ -44,16 +44,16 @@ final class QuickLinkPanelModel: ObservableObject {
     private var cachedTodos: [TodoItem] = []
 
     func load() async {
-        await refreshSources()
+        refreshSources()
         await rebuild()
     }
 
-    /// 打开浮层时一次性读取网站、日志与待办，后续输入只增量查询笔记
-    private func refreshSources() async {
+    /// 直接复用应用内存中的网站、日志与待办，避免每次打开浮层都全量读库
+    private func refreshSources() {
         guard let appModel else { return }
-        cachedLinks = (try? await appModel.repository.listQuickLinks()) ?? appModel.quickLinks
-        cachedLogs = (try? await appModel.repository.listLogs()) ?? appModel.logs
-        cachedTodos = (try? await appModel.repository.listTodos()) ?? appModel.todos
+        cachedLinks = appModel.quickLinks
+        cachedLogs = appModel.logs
+        cachedTodos = appModel.todos
         sourcesLoaded = true
     }
 
@@ -68,7 +68,7 @@ final class QuickLinkPanelModel: ObservableObject {
 
     func rebuild() async {
         guard let appModel else { return }
-        if !sourcesLoaded { await refreshSources() }
+        if !sourcesLoaded { refreshSources() }
         searchToken += 1
         let token = searchToken
         let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -414,7 +414,7 @@ struct QuickLinkPanelView: View {
             onActivate(result)
         } label: {
             VStack(spacing: 6) {
-                if result.kind != .category, let iconData = result.iconData, let image = NSImage(data: iconData) {
+                if result.kind != .category, let image = QuickLinkIconCache.shared.image(for: result.iconData) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10)
                             .fill(helloSurface)

@@ -53,6 +53,16 @@ struct CalendarView: View {
         model.logs.first { $0.date == selectedDate }
     }
 
+    private struct ReloadKey: Hashable {
+        let year: Int
+        let month: Int
+        let dataVersion: Int
+    }
+
+    private var reloadKey: ReloadKey {
+        ReloadKey(year: year, month: month, dataVersion: model.dataVersion)
+    }
+
     var body: some View {
         errorAlertView
     }
@@ -88,7 +98,7 @@ struct CalendarView: View {
                     if target == "newEvent" { sheetTarget = .newEvent(selectedDate) }
                 }
             }
-            .task { await reload() }
+            .task(id: reloadKey) { await reload() }
             .onChange(of: selectedDate) { newValue in
                 let comps = newValue.split(separator: "-")
                 if comps.count == 3, let y = Int(comps[0]), let m = Int(comps[1]) {
@@ -97,11 +107,7 @@ struct CalendarView: View {
                         month = m
                     }
                 }
-                Task { await reload() }
             }
-            .onChange(of: year) { _ in Task { await reload() } }
-            .onChange(of: month) { _ in Task { await reload() } }
-            .onChange(of: model.dataVersion) { _ in Task { await reload() } }
     }
 
     private var sheetView: some View {
@@ -479,9 +485,15 @@ struct CalendarView: View {
     }
 
     private func reload() async {
+        // 合并同一次交互里年份/月份连续变更导致的多次触发
+        try? await Task.sleep(nanoseconds: 80_000_000)
+        guard !Task.isCancelled else { return }
         do {
-            occurrences = try await model.repository.calendarOccurrences(from: range.lowerBound, to: range.upperBound)
+            let loaded = try await model.repository.calendarOccurrences(from: range.lowerBound, to: range.upperBound)
+            guard !Task.isCancelled else { return }
+            occurrences = loaded
         } catch {
+            guard !Task.isCancelled else { return }
             occurrences = []
             errorMessage = error.localizedDescription
         }
@@ -495,7 +507,7 @@ struct CalendarView: View {
                 try await model.deleteEvent(target.id)
             }
             deleteTarget = nil
-            await reload()
+            // 数据版本变化会触发 .task(id:) 自动重新加载
         } catch {
             errorMessage = error.localizedDescription
         }

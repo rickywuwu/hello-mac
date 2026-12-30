@@ -348,7 +348,6 @@
         if (state.loading || !state.noteId) return;
         state.dirty = true;
         state.seq += 1;
-        post({ type: 'change', noteId: state.noteId, sessionId: state.sessionId, seq: state.seq });
         scheduleSnapshot();
       }
 

@@ -535,7 +535,7 @@ struct LogRichTextEditor: NSViewRepresentable {
     let loadToken: Int
     let isEditable: Bool
     let controller: LogRichTextController
-    let onTextChange: (String) -> Void
+    let onTextChange: () -> Void
     let onFocusChange: (Bool) -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -593,7 +593,7 @@ struct LogRichTextEditor: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         weak var controller: LogRichTextController?
-        var onTextChange: ((String) -> Void)?
+        var onTextChange: (() -> Void)?
         var onFocusChange: ((Bool) -> Void)?
         var loadedToken = -1
         private var isLoading = false
@@ -624,8 +624,8 @@ struct LogRichTextEditor: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard !isLoading, let textView = notification.object as? NSTextView else { return }
-            onTextChange?(textView.string)
+            guard !isLoading else { return }
+            onTextChange?()
         }
 
         func textDidBeginEditing(_ notification: Notification) {
@@ -646,6 +646,8 @@ final class LogSaveFlushBox {
     var date = ""
     var revision = 0
     var isDirty = false
+    /// 输入序号用于判断保存期间是否又有新输入，不放进 SwiftUI 可观察状态
+    var editSeq = 0
 
     func flush() async -> Bool {
         guard isDirty, let model, let controller, !date.isEmpty, controller.textView != nil else { return true }

@@ -2,7 +2,7 @@
 
 Hello macOS 是 Hello 工作台的独立原生应用，使用 Swift + SwiftUI + AppKit 编写，富文本笔记使用单个 WKWebView + wangEditor 5，数据保存在本机系统 SQLite3。原 Tauri 版本已完全移除，旧源码可从 Git 历史找回，不再迁移旧版数据。
 
-- 版本：V0.1.16
+- 版本：V0.1.17
 - 作者：Ricky
 - 最低系统：macOS 13+
 - 仓库：[rickywuwu/hello-mac](https://github.com/rickywuwu/hello-mac)
@@ -36,6 +36,14 @@ Mac 原生版与 Chrome 端不共享运行时数据库，也不做历史数据�
 Spike 实测（[spikes/editor-perf](spikes/editor-perf)）：5 万字多段笔记输入到下一帧 P95 约 19ms，但单段 5 万字 P95 约 178ms，超过 100ms 目标。
 
 因此编辑器加载笔记、粘贴超长纯文本时执行**方案 A**：单段超过 2,000 字按句末标点拆成多个段落（不修改文字内容），保存后持久化分段结构；正常多段笔记不受影响。
+
+### 性能优化（V0.1.17）
+
+- 快速打开面板直接复用应用内存缓存，不再每次打开全量重读网站、日志与待办；
+- 日志常驻缓存只保留摘要字段，富文本正文在打开或导出时按需读取；日志输入回调不再逐键拷贝整篇正文，字数统计节流刷新，历史分组与搜索减少重复计算；
+- 网页快开与快速打开图标使用 `NSCache` 复用解码结果；
+- 提醒调度增加防抖并批量写入回执；日历加载合并请求、防抖并只读取目标日期范围内相关事项；
+- 笔记保存使用单次扫描提取纯文本摘要，保存返回不再回读正文，编辑器移除无效的桥接消息。
 
 ## 构建与安装
 
@@ -102,12 +110,12 @@ HELLO_ADHOC=1 ./Scripts/build-dmg.sh
 
 ```text
 build/Hello.app
-build/Hello-0.1.16.dmg
+build/Hello-0.1.17.dmg
 ```
 
 安装：
 
-1. 双击打开 `build/Hello-0.1.16.dmg`。
+1. 双击打开 `build/Hello-0.1.17.dmg`。
 2. 将 `Hello.app` 拖入 `Applications`。
 3. 正式签名并公证的版本可直接双击打开；若使用 `HELLO_ADHOC=1` 内部构建，首次打开需在 Finder 中右键 `Hello.app` → 打开。
 

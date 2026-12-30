@@ -10,6 +10,7 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
     private var timer: Timer?
     private var isChecking = false
     private var pendingCheck = false
+    private var debounceTask: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     weak var appModel: AppModel?
 
@@ -60,9 +61,14 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
-    /// 数据变更、权限变化或应用回到前台时重新同步系统通知排期
+    /// 数据变更、权限变化或应用回到前台时重新同步系统通知排期；短时间多次变更合并为一次
     func reschedule() {
-        checkReminders()
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled else { return }
+            self?.checkReminders()
+        }
     }
 
     func checkReminders() {
@@ -122,6 +128,7 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         let deliveredIDs = Set((await center.deliveredNotifications()).map(\.request.identifier))
         var scheduled: [Candidate] = []
         var immediate: [Candidate] = []
+        var receipts: [(itemType: String, itemId: String, ruleVersion: Int, occurrenceKey: String, reminderAt: String)] = []
 
         for candidate in candidates {
             let occurrence = candidate.occurrence
@@ -143,13 +150,13 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
             )) ?? false
             if hasReceipt { continue }
             if deliveredIDs.contains(candidate.identifier) {
-                try? await repository.recordReminderReceipt(
+                receipts.append((
                     itemType: type,
                     itemId: occurrence.itemId,
                     ruleVersion: occurrence.repeatVersion,
                     occurrenceKey: occurrence.occurrenceDate,
                     reminderAt: candidate.reminderKey
-                )
+                ))
                 continue
             }
             if immediate.count < 5 {
@@ -186,13 +193,13 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
             )
             do {
                 try await center.add(request)
-                try? await repository.recordReminderReceipt(
+                receipts.append((
                     itemType: candidate.occurrence.kind.rawValue,
                     itemId: candidate.occurrence.itemId,
                     ruleVersion: candidate.occurrence.repeatVersion,
                     occurrenceKey: candidate.occurrence.occurrenceDate,
                     reminderAt: candidate.reminderKey
-                )
+                ))
             } catch {
                 // 权限被撤销或系统拒绝时保持静默，设置页提供权限状态与测试提醒入口
             }
@@ -206,16 +213,20 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
             )
             do {
                 try await center.add(request)
-                try? await repository.recordReminderReceipt(
+                receipts.append((
                     itemType: candidate.occurrence.kind.rawValue,
                     itemId: candidate.occurrence.itemId,
                     ruleVersion: candidate.occurrence.repeatVersion,
                     occurrenceKey: candidate.occurrence.occurrenceDate,
                     reminderAt: candidate.reminderKey
-                )
+                ))
             } catch {
                 // 同上，保留回执未写入状态以便权限恢复后重试
             }
+        }
+
+        if !receipts.isEmpty {
+            try? await repository.recordReminderReceipts(receipts)
         }
     }
 

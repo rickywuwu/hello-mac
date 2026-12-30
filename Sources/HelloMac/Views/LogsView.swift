@@ -21,9 +21,9 @@ struct LogsView: View {
     @State private var editorInitialHTML = ""
     @State private var editorInitialPlain = ""
     @State private var editorLoadToken = 0
-    @State private var editSeq = 0
     @State private var richController = LogRichTextController()
     @State private var flushBox = LogSaveFlushBox()
+    @State private var statsBox = LogStatsRefreshBox()
     @State private var revision = 0
     @State private var loadedDate = ""
     @State private var isLoading = false
@@ -72,6 +72,8 @@ struct LogsView: View {
         .onDisappear {
             model.flushActiveEditor = nil
             saveTask?.cancel()
+            statsBox.task?.cancel()
+            statsBox.task = nil
         }
         .onChange(of: model.logs.map(\.date)) { _ in syncLogHighlight() }
         .onChange(of: model.selectedLogDate) { newValue in
@@ -323,7 +325,7 @@ struct LogsView: View {
             Task { await requestDateChange(to: log.date) }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Text(DateHelper.displayShort(log.date))
+                Text(LogsView.cachedDisplayShort(log.date))
                     .font(.system(size: 13.5, weight: log.date == selectedDate ? .semibold : .medium))
                     .foregroundStyle(log.date == selectedDate ? helloAccent : helloText)
                 Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(42))
@@ -378,7 +380,7 @@ struct LogsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "calendar")
                             .font(.system(size: 12.5, weight: .medium))
-                        Text(DateHelper.displayShort(selectedDate))
+                        Text(LogsView.cachedDisplayShort(selectedDate))
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundStyle(helloText)
@@ -473,10 +475,9 @@ struct LogsView: View {
                     loadToken: editorLoadToken,
                     isEditable: !isLoading,
                     controller: richController,
-                    onTextChange: { text in
-                        plainContent = text
+                    onTextChange: {
                         guard !isLoading else { return }
-                        editSeq += 1
+                        flushBox.editSeq += 1
                         markDirty()
                     },
                     onFocusChange: { focused in
@@ -571,9 +572,23 @@ struct LogsView: View {
 
     private func markDirty() {
         flushBox.isDirty = true
-        saveStatus = "正在输入…"
-        saveState = "typing"
+        if saveState != "typing" {
+            saveStatus = "正在输入…"
+            saveState = "typing"
+        }
         scheduleAutoSave()
+        scheduleStatsRefresh()
+    }
+
+    /// 字数统计与占位状态按节流刷新，避免每次按键都触发整个日志页重新计算
+    private func scheduleStatsRefresh() {
+        guard statsBox.task == nil else { return }
+        statsBox.task = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled else { return }
+            plainContent = richController.textView?.string ?? ""
+            statsBox.task = nil
+        }
     }
 
     private func scheduleAutoSave() {
@@ -593,6 +608,8 @@ struct LogsView: View {
 
     private func load(date: String) async {
         saveTask?.cancel()
+        statsBox.task?.cancel()
+        statsBox.task = nil
         isLoading = true
         loadedDate = date
         do {
@@ -602,7 +619,7 @@ struct LogsView: View {
             editorInitialPlain = plain
             editorInitialHTML = record?.html ?? ""
             editorLoadToken += 1
-            editSeq = 0
+            flushBox.editSeq = 0
             revision = record?.revision ?? 0
             flushBox.model = model
             flushBox.controller = richController
@@ -628,7 +645,7 @@ struct LogsView: View {
         let date = loadedDate.isEmpty ? selectedDate : loadedDate
         guard date == selectedDate || force else { return true }
         let snapshot = richController.snapshot()
-        let seqAtStart = editSeq
+        let seqAtStart = flushBox.editSeq
         saveStatus = "正在保存…"
         saveState = "saving"
         do {
@@ -641,7 +658,8 @@ struct LogsView: View {
             revision = saved.revision
             flushBox.date = date
             flushBox.revision = saved.revision
-            if editSeq == seqAtStart {
+            if flushBox.editSeq == seqAtStart {
+                plainContent = snapshot.plain
                 flushBox.isDirty = false
                 saveStatus = saved.revision == 0 ? autoSaveHint : "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.updatedAt) ?? Date()))"
                 saveState = saved.revision == 0 ? "idle" : "saved"
@@ -674,14 +692,26 @@ struct LogsView: View {
         logSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// 日期短文本缓存，避免搜索和列表渲染时反复解析日期
+    private static let shortDateCache = NSCache<NSString, NSString>()
+
+    private static func cachedDisplayShort(_ date: String) -> String {
+        if let cached = shortDateCache.object(forKey: date as NSString) {
+            return cached as String
+        }
+        let value = DateHelper.displayShort(date)
+        shortDateCache.setObject(value as NSString, forKey: date as NSString)
+        return value
+    }
+
     /// 侧栏搜索：同时匹配日期、中文日期与正文内容
     private var filteredLogs: [LogRecord] {
-        let query = normalizedSearch.lowercased()
+        let query = normalizedSearch
         guard !query.isEmpty else { return model.logs }
         return model.logs.filter { log in
-            log.date.lowercased().contains(query)
-                || DateHelper.displayShort(log.date).lowercased().contains(query)
-                || log.content.lowercased().contains(query)
+            log.date.range(of: query, options: .caseInsensitive) != nil
+                || LogsView.cachedDisplayShort(log.date).range(of: query, options: .caseInsensitive) != nil
+                || log.content.range(of: query, options: .caseInsensitive) != nil
         }
     }
 
@@ -721,14 +751,19 @@ struct LogsView: View {
     }
 
     private var historySections: [LogHistorySection] {
-        var groups: [String: [LogRecord]] = [:]
+        // 日志本身已按日期倒序，顺序扫描即可完成分组，无需再次排序
+        var sections: [LogHistorySection] = []
+        var indexByKey: [String: Int] = [:]
         for log in filteredLogs {
-            groups[groupKey(for: log.date), default: []].append(log)
+            let key = groupKey(for: log.date)
+            if let index = indexByKey[key] {
+                sections[index].logs.append(log)
+            } else {
+                indexByKey[key] = sections.count
+                sections.append(LogHistorySection(key: key, title: groupTitle(for: key, sampleDate: log.date), logs: [log]))
+            }
         }
-        return groups.keys.sorted(by: >).map { key in
-            let logs = (groups[key] ?? []).sorted { $0.date > $1.date }
-            return LogHistorySection(key: key, title: groupTitle(for: key, sampleDate: logs.first?.date), logs: logs)
-        }
+        return sections
     }
 
     /// 分组标题：月份显示“2026年12月”，周显示“2026年第52周 · 12.28-01.03”
@@ -849,10 +884,15 @@ struct LogsView: View {
     }
 }
 
+@MainActor
+private final class LogStatsRefreshBox {
+    var task: Task<Void, Never>?
+}
+
 private struct LogHistorySection: Identifiable {
     let key: String
     let title: String
-    let logs: [LogRecord]
+    var logs: [LogRecord]
     var id: String { key }
 }
 

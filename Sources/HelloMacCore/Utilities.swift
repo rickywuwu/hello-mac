@@ -154,29 +154,49 @@ public enum DateHelper {
 }
 
 public enum TextUtilities {
-    /// 将 HTML 转为纯文本摘要/搜索索引
+    /// 将 HTML 转为纯文本摘要/搜索索引（单次扫描，避免长笔记保存时反复跑正则）
     public static func stripHTML(_ html: String) -> String {
-        var text = html
-        text = text.replacingOccurrences(of: "(?i)<br\\s*/?>", with: "\n", options: .regularExpression)
-        text = text.replacingOccurrences(of: "(?i)</(p|div|li|h[1-6]|tr|blockquote|pre)>", with: "\n", options: .regularExpression)
-        text = text.replacingOccurrences(of: "(?i)<[^>]+>", with: "", options: .regularExpression)
+        let blockTags: Set<String> = ["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "blockquote", "pre"]
+        var text = ""
+        text.reserveCapacity(html.count)
+        var index = html.startIndex
+        while index < html.endIndex {
+            let character = html[index]
+            if character == "<", let close = html[index...].firstIndex(of: ">") {
+                let inner = html[html.index(after: index)..<close]
+                let compactTag = inner.split(whereSeparator: { $0.isWhitespace }).joined().lowercased()
+                if compactTag == "br" || compactTag == "br/" {
+                    text.append("\n")
+                } else if compactTag.hasPrefix("/"), blockTags.contains(String(compactTag.dropFirst())) {
+                    text.append("\n")
+                }
+                index = html.index(after: close)
+                continue
+            }
+            text.append(character)
+            index = html.index(after: index)
+        }
         let entities: [(String, String)] = [
             ("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'")
         ]
         for (entity, value) in entities {
             text = text.replacingOccurrences(of: entity, with: value)
         }
-        return text
-            .components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
+        var lines: [String] = []
+        for line in text.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { lines.append(trimmed) }
+        }
+        return lines.joined(separator: "\n")
     }
 
     public static func snippet(_ text: String, length: Int = 90) -> String {
-        let compact = text.replacingOccurrences(of: "\n", with: " ")
-        if compact.count <= length { return compact }
-        return String(compact.prefix(length)) + "…"
+        let prefix = text.prefix(length + 1)
+        if prefix.count <= length {
+            return String(prefix).replacingOccurrences(of: "\n", with: " ")
+        }
+        let head = String(prefix.prefix(length)).replacingOccurrences(of: "\n", with: " ")
+        return head + "…"
     }
 
     public static func extractAssetIDs(from html: String) -> [String] {

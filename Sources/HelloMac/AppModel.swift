@@ -103,7 +103,7 @@ final class AppModel: ObservableObject {
 
     func reloadAllData() async {
         do {
-            async let logsTask = repository.listLogs()
+            async let logsTask = repository.listLogSummaries()
             async let foldersTask = repository.listFolders()
             async let tagsTask = repository.listTags()
             async let todosTask = repository.listTodos()
@@ -227,10 +227,13 @@ final class AppModel: ObservableObject {
 
     func saveLog(date: String, content: String, html: String, expectedRevision: Int?) async throws -> LogRecord {
         let saved = try await repository.saveLog(date: date, content: content, html: html, expectedRevision: expectedRevision)
+        // 常驻列表只保留摘要字段，避免把全部富文本正文长期留在内存
+        var cached = saved
+        cached.html = ""
         if let index = logs.firstIndex(where: { $0.date == date }) {
-            if saved.content.isEmpty { logs.remove(at: index) } else { logs[index] = saved }
+            if saved.content.isEmpty { logs.remove(at: index) } else { logs[index] = cached }
         } else if !saved.content.isEmpty {
-            logs.insert(saved, at: 0)
+            logs.insert(cached, at: 0)
             logs.sort { $0.date > $1.date }
         }
         return saved

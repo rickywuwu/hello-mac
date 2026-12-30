@@ -60,6 +60,15 @@ public final class Repository: @unchecked Sendable {
         }
     }
 
+    /// 轻量读取日志列表（不加载富文本 html），用于应用常驻缓存，按需打开或导出时再读取完整内容
+    public func listLogSummaries() async throws -> [LogRecord] {
+        try await database.async { db in
+            try db.query("SELECT date, content, revision, updated_at FROM logs ORDER BY date DESC;") { row in
+                LogRecord(date: row.text(0), content: row.text(1), html: "", revision: row.int(2), updatedAt: row.text(3))
+            }
+        }
+    }
+
     public func log(date: String) async throws -> LogRecord? {
         try await database.async { db in
             try db.query("SELECT date, content, html, revision, updated_at FROM logs WHERE date = ?;", [.text(date)]) { row in
@@ -301,7 +310,7 @@ public final class Repository: @unchecked Sendable {
 
     public func saveNote(id: String, title: String, folderId: String?, tagIds: [String], html: String, expectedRevision: Int) async throws -> NoteDetail {
         try await database.async { db in
-            try db.transaction {
+            let saved = try db.transaction { () -> (revision: Int, summary: String, createdAt: String, now: String) in
                 let current = try db.query("SELECT revision, created_at FROM notes WHERE id = ?;", [.text(id)]) { ($0.int(0), $0.text(1)) }.first
                 guard let current else { throw HelloError("笔记不存在或已被删除") }
                 if current.0 != expectedRevision {
@@ -320,14 +329,20 @@ public final class Repository: @unchecked Sendable {
                 try db.execute("INSERT INTO note_search(note_id, title, body_text, tags_text, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(note_id) DO UPDATE SET title = excluded.title, body_text = excluded.body_text, tags_text = excluded.tags_text, updated_at = excluded.updated_at;", [
                     .text(id), .text(title), .text(plain), .text(tags), .text(now)
                 ])
+                return (revision, summary, current.1, now)
             }
             let tagMap = try self.tagsByNoteIDs(db, noteIDs: [id])
-            let row = try db.query("SELECT id, title, folder_id, summary, revision, created_at, updated_at FROM notes WHERE id = ?;", [.text(id)]) { row in
-                NoteSummary(id: row.text(0), title: row.text(1), folderId: row.optionalText(2), tags: tagMap[id] ?? [], summary: row.text(3), revision: row.int(4), createdAt: row.text(5), updatedAt: row.text(6))
-            }.first
-            guard let summary = row else { throw HelloError("保存笔记后读取失败") }
-            let savedHTML = try db.query("SELECT html FROM note_bodies WHERE note_id = ?;", [.text(id)]) { $0.text(0) }.first ?? html
-            return NoteDetail(summary: summary, html: savedHTML)
+            let noteSummary = NoteSummary(
+                id: id,
+                title: title,
+                folderId: folderId,
+                tags: tagMap[id] ?? [],
+                summary: saved.summary,
+                revision: saved.revision,
+                createdAt: saved.createdAt,
+                updatedAt: saved.now
+            )
+            return NoteDetail(summary: noteSummary, html: html)
         }
     }
 
@@ -538,21 +553,49 @@ public final class Repository: @unchecked Sendable {
     /// 展开指定日期范围内的所有发生（待办 + 日程）
     public func calendarOccurrences(from: String, to: String) async throws -> [ItemOccurrence] {
         let range = from...to
-        let todos = try await listTodos()
-        let events = try await listEvents()
-        let completions = try await allTodoCompletions()
-        var result: [ItemOccurrence] = []
-        for todo in todos {
-            result.append(contentsOf: RecurrenceEngine.occurrences(for: todo, in: range, completedOccurrenceDates: completions[todo.id] ?? []))
-        }
-        for event in events {
-            result.append(contentsOf: RecurrenceEngine.occurrences(for: event, in: range))
-        }
-        return result.sorted {
-            if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
-            let a = $0.startMinutes ?? -1, b = $1.startMinutes ?? -1
-            if a != b { return a < b }
-            return $0.title < $1.title
+        return try await database.async { db in
+            // 只读取可能与目标日期范围相交的事项及完成记录，减少范围外数据加载
+            let todos = try db.query("""
+            SELECT \(Self.todoColumns) FROM todos
+            WHERE due_date IS NOT NULL AND due_date != ''
+              AND due_date <= ?
+              AND (
+                (repeat_rule = 'none' AND due_date >= ?)
+                OR (repeat_rule != 'none' AND (repeat_until IS NULL OR repeat_until >= ?))
+              );
+            """, [.text(to), .text(from), .text(from)]) { row in
+                self.mapTodo(row)
+            }
+            let events = try db.query("""
+            SELECT \(Self.eventColumns) FROM calendar_events
+            WHERE start_date <= ?
+              AND (repeat_rule != 'none' OR end_date >= ?)
+              AND (repeat_rule = 'none' OR repeat_until IS NULL OR repeat_until >= ?)
+            ORDER BY start_date, start_minutes;
+            """, [.text(to), .text(from), .text(from)]) { row in
+                self.mapEvent(row)
+            }
+            var completions: [String: Set<String>] = [:]
+            for (todoID, date) in try db.query(
+                "SELECT todo_id, occurrence_date FROM todo_completions WHERE occurrence_date >= ? AND occurrence_date <= ?;",
+                [.text(from), .text(to)],
+                map: { ($0.text(0), $0.text(1)) }
+            ) {
+                completions[todoID, default: []].insert(date)
+            }
+            var result: [ItemOccurrence] = []
+            for todo in todos {
+                result.append(contentsOf: RecurrenceEngine.occurrences(for: todo, in: range, completedOccurrenceDates: completions[todo.id] ?? []))
+            }
+            for event in events {
+                result.append(contentsOf: RecurrenceEngine.occurrences(for: event, in: range))
+            }
+            return result.sorted {
+                if $0.startDate != $1.startDate { return $0.startDate < $1.startDate }
+                let a = $0.startMinutes ?? -1, b = $1.startMinutes ?? -1
+                if a != b { return a < b }
+                return $0.title < $1.title
+            }
         }
     }
 
@@ -572,6 +615,21 @@ public final class Repository: @unchecked Sendable {
             try db.execute("INSERT OR IGNORE INTO reminder_receipts(item_type, item_id, rule_version, occurrence_key, reminder_at, fired_at) VALUES (?, ?, ?, ?, ?, ?);", [
                 .text(itemType), .text(itemId), .int(ruleVersion), .text(occurrenceKey), .text(reminderAt), .text(DateHelper.nowISO())
             ])
+        }
+    }
+
+    /// 批量写入提醒回执，合并为单个事务，避免一次排期产生几十次独立提交
+    public func recordReminderReceipts(_ items: [(itemType: String, itemId: String, ruleVersion: Int, occurrenceKey: String, reminderAt: String)]) async throws {
+        guard !items.isEmpty else { return }
+        let now = DateHelper.nowISO()
+        try await database.async { db in
+            try db.transaction {
+                for item in items {
+                    try db.execute("INSERT OR IGNORE INTO reminder_receipts(item_type, item_id, rule_version, occurrence_key, reminder_at, fired_at) VALUES (?, ?, ?, ?, ?, ?);", [
+                        .text(item.itemType), .text(item.itemId), .int(item.ruleVersion), .text(item.occurrenceKey), .text(item.reminderAt), .text(now)
+                    ])
+                }
+            }
         }
     }
 
