@@ -88,7 +88,7 @@ struct LogsView: View {
                     Text("今天")
                         .font(.system(size: 12.5, weight: .medium))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloAccent)
             }
             .padding(.horizontal, 20)
@@ -129,7 +129,7 @@ struct LogsView: View {
                                     )
                                     .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.plain).helloPointer()
                                 .id(log.date)
                             }
                         }
@@ -167,7 +167,7 @@ struct LogsView: View {
                         .frame(width: 30, height: 30)
                         .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloSecondary)
                 .help("前一天")
 
@@ -182,7 +182,7 @@ struct LogsView: View {
                         .frame(width: 30, height: 30)
                         .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloSecondary)
                 .help("后一天")
 
@@ -202,7 +202,7 @@ struct LogsView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .help("选择日期")
                 .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
                     VStack(spacing: 10) {
@@ -210,12 +210,13 @@ struct LogsView: View {
                             .datePickerStyle(.graphical)
                             .labelsHidden()
                             .environment(\.locale, Locale(identifier: "zh_CN"))
+                            .helloPointer()
                         HStack {
                             Button("回到今天") {
                                 pickerDate = Date()
                                 showDatePicker = false
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.borderless).helloPointer()
                             .foregroundStyle(helloAccent)
                             Spacer()
                             Text(DateHelper.displayShort(selectedDate))
@@ -237,7 +238,7 @@ struct LogsView: View {
                     Label("为当天添加待办", systemImage: "plus.circle")
                         .font(.system(size: 13, weight: .medium))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.bordered).helloPointer()
                 .controlSize(.regular)
 
                 Text(saveStatus)
@@ -252,7 +253,7 @@ struct LogsView: View {
                         .font(.system(size: 13, weight: .medium))
                         .padding(.horizontal, 4)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).helloPointer()
                 .controlSize(.regular)
                 .tint(helloAccent)
             }
@@ -459,7 +460,7 @@ struct AddTodoSheet: View {
                         ForEach(TodoPriority.allCases) { item in Text(item.label).tag(item) }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.segmented).helloPointer()
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("重要程度")
@@ -469,7 +470,7 @@ struct AddTodoSheet: View {
                         ForEach(TodoImportance.allCases) { item in Text(item.label).tag(item) }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.segmented).helloPointer()
                 }
             }
 
@@ -499,10 +500,10 @@ struct AddTodoSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.bordered).helloPointer()
                     .controlSize(.large)
                 Button("添加") { submit() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).helloPointer()
                     .controlSize(.large)
                     .tint(helloAccent)
             }

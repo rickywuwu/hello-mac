@@ -115,7 +115,7 @@ struct MainView: View {
                             .foregroundStyle(model.page == page ? helloAccent : helloSecondary)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .accessibilityIdentifier("nav-\(page.rawValue)")
                 }
             }
@@ -131,7 +131,7 @@ struct MainView: View {
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             .help("切换主题")
 
             Button {
@@ -143,7 +143,7 @@ struct MainView: View {
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             .help("设置 (⌘,)")
         }
         .padding(.horizontal, 22)

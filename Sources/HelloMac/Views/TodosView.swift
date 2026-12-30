@@ -69,7 +69,7 @@ struct TodosView: View {
                 Picker("", selection: $filter) {
                     ForEach(TodoFilter.allCases) { item in Text(item.title).tag(item) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.segmented).helloPointer()
                 .frame(width: 300)
                 Spacer()
                 Image(systemName: "keyboard")
@@ -184,7 +184,7 @@ struct TodosView: View {
                         .font(.system(size: 13.5, weight: .medium))
                         .padding(.horizontal, 4)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).helloPointer()
                 .tint(helloAccent)
                 .controlSize(.large)
             }
@@ -197,7 +197,7 @@ struct TodosView: View {
                         ForEach(TodoPriority.allCases) { item in Text(item.label).tag(item) }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.segmented).helloPointer()
                     .frame(width: 132)
                 }
                 HStack(spacing: 8) {
@@ -208,7 +208,7 @@ struct TodosView: View {
                         ForEach(TodoImportance.allCases) { item in Text(item.label).tag(item) }
                     }
                     .labelsHidden()
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.segmented).helloPointer()
                     .frame(width: 190)
                 }
                 Spacer()
@@ -221,7 +221,7 @@ struct TodosView: View {
                     Button(option.title) {
                         selectedQuickDue = selectedQuickDue == option.id ? "" : option.id
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .font(.system(size: 12.5, weight: selectedQuickDue == option.id ? .semibold : .regular))
                     .padding(.horizontal, 11)
                     .padding(.vertical, 6)
@@ -258,7 +258,7 @@ struct TodosView: View {
                     .foregroundStyle(isCompleted ? Color.green : helloSecondary)
                     .padding(.top, 1)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             VStack(alignment: .leading, spacing: 5) {
                 Text(todo.title)
                     .font(.system(size: 15, weight: .medium))
@@ -298,7 +298,7 @@ struct TodosView: View {
                     .font(.system(size: 14))
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             .foregroundStyle(helloSecondary)
             .help("编辑待办")
             Button {
@@ -308,7 +308,7 @@ struct TodosView: View {
                     .font(.system(size: 14))
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             .foregroundStyle(helloSecondary)
             .help("删除待办")
         }
@@ -319,6 +319,7 @@ struct TodosView: View {
                 .stroke(selected ? helloAccent.opacity(0.45) : helloBorder, lineWidth: selected ? 1.5 : 1)
         )
         .contentShape(Rectangle())
+        .helloPointer()
         .onTapGesture {
             highlightedTodoId = todo.id
         }

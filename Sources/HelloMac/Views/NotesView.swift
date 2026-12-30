@@ -144,7 +144,7 @@ struct NotesView: View {
                         .frame(width: 30, height: 30)
                         .background(helloAccentSoft, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .help("新建笔记")
             }
             .padding(.horizontal, 16)
@@ -184,7 +184,7 @@ struct NotesView: View {
                     } label: {
                         Label("新建目录", systemImage: "folder.badge.plus").font(.system(size: 13))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .foregroundStyle(helloSecondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -206,7 +206,7 @@ struct NotesView: View {
                     } label: {
                         Label("新建标签", systemImage: "tag").font(.system(size: 13))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .foregroundStyle(helloSecondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
@@ -233,13 +233,13 @@ struct NotesView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(active ? helloAccentSoft : Color.clear))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             if let onDelete {
                 Button(action: onDelete) {
                     Image(systemName: "minus.circle").font(.system(size: 12)).foregroundStyle(helloSecondary)
                         .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .help("删除目录")
             }
         }
@@ -259,13 +259,13 @@ struct NotesView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(active ? helloAccentSoft : Color.clear))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
             if let onDelete {
                 Button(action: onDelete) {
                     Image(systemName: "minus.circle").font(.system(size: 12)).foregroundStyle(helloSecondary)
                         .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .help("删除标签")
             }
         }
@@ -307,7 +307,7 @@ struct NotesView: View {
                                 Button("加载更多") {
                                     Task { await vm.loadMore() }
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.bordered).helloPointer()
                                 .controlSize(.regular)
                                 .padding(.vertical, 12)
                             }
@@ -362,7 +362,7 @@ struct NotesView: View {
             .background(RoundedRectangle(cornerRadius: 9).fill(active ? helloAccentSoft : Color.clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).helloPointer()
     }
 
     private func syncNoteHighlight() {
@@ -440,7 +440,7 @@ struct NotesView: View {
                                 .padding(.vertical, 5)
                                 .background(helloSidebar, in: Capsule())
                         }
-                        .menuStyle(.borderlessButton)
+                        .menuStyle(.borderlessButton).helloPointer()
                         .fixedSize()
 
                         Menu {
@@ -460,7 +460,7 @@ struct NotesView: View {
                                 .padding(.vertical, 5)
                                 .background(helloSidebar, in: Capsule())
                         }
-                        .menuStyle(.borderlessButton)
+                        .menuStyle(.borderlessButton).helloPointer()
                         .fixedSize()
 
                         Spacer()
@@ -473,7 +473,7 @@ struct NotesView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).helloPointer()
                         .help("插入图片")
                         Button(role: .destructive) {
                             showDeleteNote = true
@@ -483,7 +483,7 @@ struct NotesView: View {
                                 .foregroundStyle(helloSecondary)
                                 .frame(width: 30, height: 28)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).helloPointer()
                         .help("删除笔记")
                     }
                     if let conflict = vm.conflictMessage {
@@ -493,8 +493,10 @@ struct NotesView: View {
                             Spacer()
                             Button("另存为副本") { Task { await vm.saveAsCopy() } }
                                 .controlSize(.small)
+                                .helloPointer()
                             Button("重新载入") { Task { await vm.reloadFromDatabaseDiscardingDraft() } }
                                 .controlSize(.small)
+                                .helloPointer()
                         }
                         .padding(9)
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
@@ -560,9 +562,11 @@ struct NameInputSheet: View {
             HStack {
                 Spacer()
                 Button("取消") { dismiss() }
+                    .helloPointer()
                 Button(confirmTitle) { submit() }
                     .buttonStyle(.borderedProminent)
                     .tint(helloAccent)
+                    .helloPointer()
             }
         }
         .padding(20)

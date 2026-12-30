@@ -37,7 +37,7 @@ struct SettingsView: View {
                         Text("浅色").tag("light")
                         Text("深色").tag("dark")
                     }
-                    .pickerStyle(.segmented)
+                    .pickerStyle(.segmented).helloPointer()
                     .frame(maxWidth: 420)
                 }
 
@@ -91,9 +91,11 @@ struct SettingsView: View {
                         Button("请求权限") {
                             requestNotificationPermission()
                         }
+                        .helloPointer()
                         Button("打开系统设置") {
                             openNotificationSystemSettings()
                         }
+                        .helloPointer()
                     }
                     HStack(spacing: 10) {
                         Button {
@@ -101,6 +103,7 @@ struct SettingsView: View {
                         } label: {
                             Label("发送测试提醒", systemImage: "bell.badge")
                         }
+                        .helloPointer()
                         .disabled(sendingTest)
                         if !testStatus.isEmpty {
                             Text(testStatus)
@@ -126,6 +129,7 @@ struct SettingsView: View {
                             .textSelection(.enabled)
                         Spacer()
                         Button("选择目录") { chooseBackupDirectory() }
+                            .helloPointer()
                     }
                     Text("当前数据：日志 \(counts["logs"] ?? 0) 篇 · 笔记 \(counts["notes"] ?? 0) 条 · 待办 \(counts["todos"] ?? 0) 项 · 日程 \(counts["events"] ?? 0) 项 · 快捷链接 \(counts["quickLinks"] ?? 0) 条 · 图片 \(counts["assets"] ?? 0) 张")
                         .font(.system(size: 13))
@@ -136,18 +140,21 @@ struct SettingsView: View {
                         } label: {
                             Label("导出完整备份", systemImage: "archivebox")
                         }
+                        .helloPointer()
                         .disabled(busy)
                         Button {
                             Task { await exportMarkdown() }
                         } label: {
                             Label("导出 Markdown", systemImage: "doc.text")
                         }
+                        .helloPointer()
                         .disabled(busy)
                         Button {
                             chooseRestoreFolder()
                         } label: {
                             Label("导入恢复", systemImage: "arrow.counterclockwise")
                         }
+                        .helloPointer()
                         .disabled(busy)
                     }
                     if busy {

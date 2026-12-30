@@ -44,10 +44,6 @@ struct CalendarView: View {
         return (list.first?.key ?? selectedDate)...(list.last?.key ?? selectedDate)
     }
 
-    private var selectedOccurrences: [ItemOccurrence] {
-        occurrences.filter { RecurrenceEngine.occurrence($0, covers: selectedDate) }
-    }
-
     private var logDates: Set<String> {
         Set(model.logs.map(\.date))
     }
@@ -61,10 +57,26 @@ struct CalendarView: View {
     }
 
     private var baseLayout: some View {
-        HStack(spacing: 0) {
-            calendarPane
-            dayPane
+        let map = occurrenceMap
+        return GeometryReader { geo in
+            HStack(spacing: 0) {
+                calendarPane(map: map)
+                    .frame(width: min(max(geo.size.width * 0.56, 560), 820))
+                dayPane(map: map)
+            }
         }
+    }
+
+    /// 一次性把范围内的事项按天展开，避免每个日期格重复过滤
+    private var occurrenceMap: [String: [ItemOccurrence]] {
+        var map: [String: [ItemOccurrence]] = [:]
+        let days = cells.map(\.key)
+        for occurrence in occurrences {
+            for day in days where RecurrenceEngine.occurrence(occurrence, covers: day) {
+                map[day, default: []].append(occurrence)
+            }
+        }
+        return map
     }
 
     private var lifecycleView: some View {
@@ -120,125 +132,194 @@ struct CalendarView: View {
             }
     }
 
-    private var calendarPane: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 10) {
+    private func calendarPane(map: [String: [ItemOccurrence]]) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
                 Button { shiftMonth(-1) } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloSecondary)
-                Text("\(String(format: "%04d", year))年\(month)月")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(helloText)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(String(format: "%04d", year))年\(month)月")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(helloText)
+                    Text("月历与事项总览")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(helloSecondary)
+                }
+
                 Button { shiftMonth(1) } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 34, height: 34)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloSecondary)
+
                 Spacer()
-                Button("今天") {
+
+                Button {
                     let today = DateHelper.todayKey()
                     selectedDate = today
                     let comps = today.split(separator: "-")
                     year = Int(comps[0]) ?? year
                     month = Int(comps[1]) ?? month
+                } label: {
+                    Label("今天", systemImage: "calendar")
+                        .font(.system(size: 13, weight: .medium))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.bordered).helloPointer()
                 .controlSize(.regular)
-                .font(.system(size: 13, weight: .medium))
             }
-            .padding(.horizontal, 26)
-            .padding(.top, 20)
+            .padding(.horizontal, 28)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
 
-            HStack(spacing: 4) {
+            HStack(spacing: 8) {
                 ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { label in
                     Text("周\(label)")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(helloSecondary)
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 8)
 
             GeometryReader { geo in
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
-                LazyVGrid(columns: columns, spacing: 6) {
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 7)
+                LazyVGrid(columns: columns, spacing: 8) {
                     ForEach(cells, id: \.key) { cell in
-                        dayCell(cell)
-                            .frame(height: max(68, (geo.size.height - 36) / 6))
+                        dayCell(cell, dayOccurrences: map[cell.key] ?? [])
+                            .frame(height: max(88, (geo.size.height - 48) / 6))
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 10)
+
+            HStack(spacing: 16) {
+                legendItem(color: Color.gray.opacity(0.75), title: "日志")
+                legendItem(color: helloAccent, title: "待办")
+                legendItem(color: eventColor, title: "日程")
+                Spacer()
+                Text("点击日期查看当日事项")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary.opacity(0.8))
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().fill(helloBorder).frame(height: 1) }
         }
-        .frame(minWidth: 470, maxWidth: 600)
         .background(helloSurface)
         .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
 
-    private func dayCell(_ cell: (key: String, day: Int, inMonth: Bool)) -> some View {
-        let dayOccurrences = occurrences.filter { RecurrenceEngine.occurrence($0, covers: cell.key) }
+    private var eventColor: Color {
+        Color(red: 0.52, green: 0.36, blue: 0.96)
+    }
+
+    private func legendItem(color: Color, title: String) -> some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(title)
+                .font(.system(size: 11.5))
+                .foregroundStyle(helloSecondary)
+        }
+    }
+
+    private func occurrenceColor(_ occurrence: ItemOccurrence) -> Color {
+        occurrence.kind == .todo ? helloAccent : eventColor
+    }
+
+    private func dayCell(_ cell: (key: String, day: Int, inMonth: Bool), dayOccurrences: [ItemOccurrence]) -> some View {
         let hasTodo = dayOccurrences.contains { $0.kind == .todo }
         let hasEvent = dayOccurrences.contains { $0.kind == .event }
         let hasLog = logDates.contains(cell.key)
         let isSelected = cell.key == selectedDate
         let isToday = cell.key == DateHelper.todayKey()
+        let visibleOccurrences = Array(dayOccurrences.prefix(2))
         return Button {
             selectedDate = cell.key
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("\(cell.day)")
-                        .font(.system(size: 14, weight: isToday || isSelected ? .semibold : .regular))
-                        .foregroundStyle(cell.inMonth ? (isToday ? helloAccent : helloText) : helloSecondary.opacity(0.55))
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center) {
+                    ZStack {
+                        if isToday {
+                            Circle()
+                                .fill(helloAccent)
+                                .frame(width: 26, height: 26)
+                        }
+                        Text("\(cell.day)")
+                            .font(.system(size: 15, weight: isToday || isSelected ? .bold : .medium))
+                            .foregroundStyle(isToday ? Color.white : (cell.inMonth ? (isSelected ? helloAccent : helloText) : helloSecondary.opacity(0.55)))
+                    }
+                    .frame(height: 26)
                     Spacer()
-                    if isToday {
-                        Circle().fill(helloAccent).frame(width: 5, height: 5)
+                    if hasLog && dayOccurrences.isEmpty {
+                        Circle()
+                            .fill(Color.gray.opacity(0.75))
+                            .frame(width: 6, height: 6)
                     }
                 }
-                Spacer(minLength: 0)
-                HStack(spacing: 4) {
-                    if hasLog { Circle().fill(Color.gray.opacity(0.75)).frame(width: 5, height: 5) }
-                    if hasTodo { Circle().fill(helloAccent).frame(width: 5, height: 5) }
-                    if hasEvent { Circle().fill(Color.blue).frame(width: 5, height: 5) }
-                }
-                if let first = dayOccurrences.first {
-                    Text(first.title)
-                        .font(.system(size: 11))
-                        .lineLimit(1)
-                        .foregroundStyle(helloSecondary)
+                Spacer(minLength: 2)
+                if !visibleOccurrences.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(visibleOccurrences) { occurrence in
+                            let color = occurrenceColor(occurrence)
+                            HStack(spacing: 4) {
+                                Circle().fill(color).frame(width: 5, height: 5)
+                                Text(occurrence.title)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(helloText.opacity(0.9))
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+                        }
+                        if dayOccurrences.count > 2 {
+                            Text("还有 \(dayOccurrences.count - visibleOccurrences.count) 项")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(helloSecondary)
+                                .padding(.leading, 4)
+                        }
+                    }
                 }
             }
-            .padding(8)
+            .padding(9)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(isSelected ? helloAccentSoft : (isToday ? helloAccentSoft.opacity(0.6) : helloCanvas))
+                RoundedRectangle(cornerRadius: 11)
+                    .fill(isSelected ? helloAccentSoft : (isToday ? helloAccentSoft.opacity(0.55) : helloCanvas))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .stroke(isSelected ? helloAccent.opacity(0.5) : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 11)
+                    .stroke(
+                        isSelected ? helloAccent.opacity(0.65) : helloBorder.opacity(0.65),
+                        lineWidth: isSelected ? 1.5 : 1
+                    )
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).helloPointer()
         .accessibilityLabel("\(cell.key)，\(hasLog ? "有日志" : "") \(hasTodo ? "有待办" : "") \(hasEvent ? "有日程" : "")")
     }
 
-    private var dayPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func dayPane(map: [String: [ItemOccurrence]]) -> some View {
+        let selectedOccurrences = map[selectedDate] ?? []
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DateHelper.displayDate(selectedDate))
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(size: 25, weight: .bold))
                         .foregroundStyle(helloText)
                     Text("\(selectedOccurrences.count) 项事项")
                         .font(.system(size: 13))
@@ -251,7 +332,7 @@ struct CalendarView: View {
                     Label("新建日程", systemImage: "calendar.badge.plus")
                         .font(.system(size: 13, weight: .medium))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.bordered).helloPointer()
                 .controlSize(.regular)
                 Button {
                     sheetTarget = .newTodo(selectedDate)
@@ -259,7 +340,7 @@ struct CalendarView: View {
                     Label("新建待办", systemImage: "plus")
                         .font(.system(size: 13, weight: .medium))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).helloPointer()
                 .tint(helloAccent)
                 .controlSize(.regular)
             }
@@ -293,7 +374,7 @@ struct CalendarView: View {
                             .background(RoundedRectangle(cornerRadius: 11).fill(helloCanvas))
                             .overlay(RoundedRectangle(cornerRadius: 11).stroke(helloBorder, lineWidth: 1))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.plain).helloPointer()
                     }
                     if selectedOccurrences.isEmpty {
                         VStack(spacing: 8) {
@@ -334,7 +415,7 @@ struct CalendarView: View {
                         .foregroundStyle(occurrence.completed ? Color.green : Color.secondary)
                         .font(.system(size: 17))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
             } else {
                 Image(systemName: "calendar").foregroundStyle(Color.blue).frame(width: 18)
             }
@@ -386,7 +467,7 @@ struct CalendarView: View {
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(helloSecondary)
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.borderlessButton).helloPointer()
             .frame(width: 24)
         }
         .padding(14)
@@ -436,8 +517,8 @@ struct CalendarEditorSheet: View {
     @State private var importance: TodoImportance = .normal
     @State private var hasDueDate = true
     @State private var dueDate = Date()
-    @State private var hasDueTime = false
     @State private var dueTime = Date()
+    @State private var showDeadlinePicker = false
     @State private var allDay = true
     @State private var startDate = Date()
     @State private var startTime = Date()
@@ -483,6 +564,13 @@ struct CalendarEditorSheet: View {
         return isTodo ? "编辑待办" : "编辑日程"
     }
 
+    private var deadlineLabel: String {
+        DateHelper.displayDateTime(
+            DateHelper.key(from: dueDate),
+            minutes: DateHelper.minutes(from: dueTime)
+        )
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
@@ -517,7 +605,7 @@ struct CalendarEditorSheet: View {
                             ForEach(TodoPriority.allCases) { item in Text(item.label).tag(item) }
                         }
                         .labelsHidden()
-                        .pickerStyle(.segmented)
+                        .pickerStyle(.segmented).helloPointer()
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         Text("重要程度")
@@ -527,26 +615,85 @@ struct CalendarEditorSheet: View {
                             ForEach(TodoImportance.allCases) { item in Text(item.label).tag(item) }
                         }
                         .labelsHidden()
-                        .pickerStyle(.segmented)
+                        .pickerStyle(.segmented).helloPointer()
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
-                    Toggle("设置截止日期", isOn: $hasDueDate)
-                        .toggleStyle(.switch)
-                        .font(.system(size: 13.5, weight: .medium))
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("设置截止时间")
+                                .font(.system(size: 13.5, weight: .medium))
+                            Text(hasDueDate ? "日期与时间在同一个面板中设置" : "未设置截止时间")
+                                .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $hasDueDate)
+                            .labelsHidden()
+                            .toggleStyle(.switch).helloPointer()
+                    }
                     if hasDueDate {
-                        HStack(spacing: 14) {
-                            DatePicker("截止日期", selection: $dueDate, displayedComponents: .date)
-                                .font(.system(size: 13.5))
-                            Spacer()
-                            Toggle("具体时间", isOn: $hasDueTime)
-                                .toggleStyle(.switch)
-                                .font(.system(size: 13.5))
-                            if hasDueTime {
-                                DatePicker("", selection: $dueTime, displayedComponents: .hourAndMinute)
-                                    .labelsHidden()
+                        Button {
+                            showDeadlinePicker.toggle()
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "calendar")
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(helloAccent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("截止时间")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(helloSecondary)
+                                    Text(deadlineLabel)
+                                        .font(.system(size: 14.5, weight: .semibold))
+                                        .foregroundStyle(helloText)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(helloSecondary)
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(helloSurface, in: RoundedRectangle(cornerRadius: 9))
+                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).helloPointer()
+                        .popover(isPresented: $showDeadlinePicker, arrowEdge: .bottom) {
+                            VStack(spacing: 12) {
+                                DatePicker("截止日期", selection: $dueDate, displayedComponents: .date)
+                                    .datePickerStyle(.graphical)
+                                    .labelsHidden()
+                                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                                    .helloPointer()
+                                Divider()
+                                HStack(spacing: 10) {
+                                    Label("时间", systemImage: "clock")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(helloText)
+                                    Spacer()
+                                    DatePicker("", selection: $dueTime, displayedComponents: .hourAndMinute)
+                                        .labelsHidden()
+                                        .datePickerStyle(.field)
+                                        .helloPointer()
+                                }
+                                HStack {
+                                    Text(DateHelper.displayDateTime(DateHelper.key(from: dueDate), minutes: DateHelper.minutes(from: dueTime)))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(helloSecondary)
+                                    Spacer()
+                                    Button("完成") { showDeadlinePicker = false }
+                                        .buttonStyle(.borderedProminent)
+                                        .tint(helloAccent)
+                                        .controlSize(.small)
+                                        .helloPointer()
+                                }
+                            }
+                            .padding(14)
+                            .frame(width: 310)
+                            .background(helloSurface)
                         }
                     }
                 }
@@ -556,7 +703,7 @@ struct CalendarEditorSheet: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Toggle("全天", isOn: $allDay)
-                        .toggleStyle(.switch)
+                        .toggleStyle(.switch).helloPointer()
                         .font(.system(size: 13.5, weight: .medium))
                     HStack(spacing: 14) {
                         DatePicker("开始日期", selection: $startDate, displayedComponents: .date)
@@ -584,7 +731,7 @@ struct CalendarEditorSheet: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("定时提醒", isOn: $reminderEnabled)
-                    .toggleStyle(.switch)
+                    .toggleStyle(.switch).helloPointer()
                     .font(.system(size: 13.5, weight: .medium))
                 if reminderEnabled {
                     HStack(spacing: 12) {
@@ -606,7 +753,7 @@ struct CalendarEditorSheet: View {
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text(isTodo && !hasDueTime ? "未设置具体截止时间时，全天待办以当天 09:00 为提醒基准。" : "提醒由 macOS 系统通知中心定时发送，应用退出后仍会按时提醒。")
+                        Text("提醒由 macOS 系统通知中心定时发送，应用退出后仍会按时提醒。")
                             .font(.system(size: 12))
                             .foregroundStyle(helloSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -628,7 +775,7 @@ struct CalendarEditorSheet: View {
                     .frame(width: 160)
                     Spacer()
                     Toggle("结束日期", isOn: $hasRepeatUntil)
-                        .toggleStyle(.switch)
+                        .toggleStyle(.switch).helloPointer()
                         .font(.system(size: 13.5))
                     if hasRepeatUntil {
                         DatePicker("", selection: $repeatUntil, displayedComponents: .date)
@@ -668,12 +815,12 @@ struct CalendarEditorSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.bordered).helloPointer()
                     .controlSize(.large)
                 Button(working ? "保存中…" : "保存") {
                     Task { await save() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderedProminent).helloPointer()
                 .tint(helloAccent)
                 .controlSize(.large)
                 .disabled(working)
@@ -712,8 +859,11 @@ struct CalendarEditorSheet: View {
             title = todo.title; notes = todo.notes; priority = todo.priority; importance = todo.importance
             hasDueDate = todo.dueDate != nil
             if let due = todo.dueDate, let date = DateHelper.date(fromKey: due) { dueDate = date }
-            hasDueTime = todo.dueMinutes != nil
-            if let minutes = todo.dueMinutes, let date = DateHelper.dateTime(from: todo.dueDate ?? selectedDate, minutes: minutes) { dueTime = date }
+            if let minutes = todo.dueMinutes, let date = DateHelper.dateTime(from: todo.dueDate ?? selectedDate, minutes: minutes) {
+                dueTime = date
+            } else if let due = todo.dueDate, let date = DateHelper.dateTime(from: due, minutes: 23 * 60 + 59) {
+                dueTime = date
+            }
             reminderEnabled = todo.reminderMinutes != nil
             reminderMinutes = todo.reminderMinutes ?? 0
             repeatRule = todo.repeatRule
@@ -752,7 +902,7 @@ struct CalendarEditorSheet: View {
                 todo.priority = priority
                 todo.importance = importance
                 todo.dueDate = hasDueDate ? DateHelper.key(from: dueDate) : nil
-                todo.dueMinutes = (hasDueDate && hasDueTime) ? DateHelper.minutes(from: dueTime) : nil
+                todo.dueMinutes = hasDueDate ? DateHelper.minutes(from: dueTime) : nil
                 todo.reminderMinutes = reminderValue
                 let repeatChanged = todo.repeatRule != repeatRule
                 todo.repeatRule = repeatRule

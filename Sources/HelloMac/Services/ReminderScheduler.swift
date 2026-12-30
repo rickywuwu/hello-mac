@@ -157,9 +157,10 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
             }
         }
 
-        // 清理已删除/已修改事项的旧排期
+        // 清理已删除/已修改事项的旧排期，并只增量更新有变化的系统通知请求
         let keepIDs = Set(scheduled.map(\.identifier)).union(immediate.map(\.identifier))
         let pending = await center.pendingNotificationRequests()
+        let pendingByID = Dictionary(uniqueKeysWithValues: pending.map { ($0.identifier, $0) })
         let stale = pending
             .map(\.identifier)
             .filter { $0.hasPrefix(Self.identifierPrefix) && !keepIDs.contains($0) }
@@ -168,9 +169,16 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         }
 
         for candidate in scheduled {
+            let content = makeContent(for: candidate.occurrence)
+            if let existing = pendingByID[candidate.identifier],
+               existing.content.title == content.title,
+               existing.content.subtitle == content.subtitle,
+               existing.content.body == content.body {
+                continue
+            }
             let request = UNNotificationRequest(
                 identifier: candidate.identifier,
-                content: makeContent(for: candidate.occurrence),
+                content: content,
                 trigger: UNCalendarNotificationTrigger(
                     dateMatching: calendarComponents(from: candidate.reminderDate),
                     repeats: false

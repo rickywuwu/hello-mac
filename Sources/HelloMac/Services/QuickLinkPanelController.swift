@@ -38,9 +38,23 @@ final class QuickLinkPanelModel: ObservableObject {
     weak var appModel: AppModel?
     private var searchTask: Task<Void, Never>?
     private var searchToken = 0
+    private var sourcesLoaded = false
+    private var cachedLinks: [QuickLink] = []
+    private var cachedLogs: [LogRecord] = []
+    private var cachedTodos: [TodoItem] = []
 
     func load() async {
+        await refreshSources()
         await rebuild()
+    }
+
+    /// 打开浮层时一次性读取网站、日志与待办，后续输入只增量查询笔记
+    private func refreshSources() async {
+        guard let appModel else { return }
+        cachedLinks = (try? await appModel.repository.listQuickLinks()) ?? appModel.quickLinks
+        cachedLogs = (try? await appModel.repository.listLogs()) ?? appModel.logs
+        cachedTodos = (try? await appModel.repository.listTodos()) ?? appModel.todos
+        sourcesLoaded = true
     }
 
     func scheduleSearch() {
@@ -54,14 +68,15 @@ final class QuickLinkPanelModel: ObservableObject {
 
     func rebuild() async {
         guard let appModel else { return }
+        if !sourcesLoaded { await refreshSources() }
         searchToken += 1
         let token = searchToken
         let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let keyword = raw.lowercased()
 
-        let links = (try? await appModel.repository.listQuickLinks()) ?? appModel.quickLinks
-        let logs = (try? await appModel.repository.listLogs()) ?? appModel.logs
-        let todos = (try? await appModel.repository.listTodos()) ?? appModel.todos
+        let links = cachedLinks
+        let logs = cachedLogs
+        let todos = cachedTodos
         var notes: [NoteSummary] = []
         if !raw.isEmpty {
             notes = (try? await appModel.repository.listNotes(query: raw, limit: 5, offset: 0)) ?? []
@@ -294,7 +309,7 @@ struct QuickLinkPanelView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(helloSecondary.opacity(0.7))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                 }
                 Text("快速打开")
                     .font(.system(size: 11, weight: .medium))
@@ -441,7 +456,7 @@ struct QuickLinkPanelView: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).helloPointer()
         .id(result.id)
         .help("\(result.title) — \(result.subtitle)")
     }
@@ -492,7 +507,7 @@ struct QuickLinkPanelView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(selected ? helloAccentSoft : Color.clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).helloPointer()
         .id(result.id)
     }
 

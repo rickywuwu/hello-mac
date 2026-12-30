@@ -216,7 +216,7 @@ struct QuickLinksView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(active ? helloAccentSoft : Color.clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).helloPointer()
     }
 
     private var topBar: some View {
@@ -343,7 +343,7 @@ struct QuickLinksView: View {
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.borderlessButton).helloPointer()
             .fixedSize()
 
             Toggle("", isOn: Binding(get: { link.enabled }, set: { value in
@@ -355,7 +355,7 @@ struct QuickLinksView: View {
                 }
             }))
             .labelsHidden()
-            .toggleStyle(.switch)
+            .toggleStyle(.switch).helloPointer()
             .controlSize(.mini)
             Text(link.enabled ? "启用" : "停用")
                 .font(.system(size: 12.5))
@@ -367,6 +367,7 @@ struct QuickLinksView: View {
         .background(selected ? helloAccentSoft.opacity(0.75) : Color.clear)
         .contentShape(Rectangle())
         .id(link.id)
+        .helloPointer()
         .onTapGesture {
             selectedLinkId = link.id
         }
@@ -431,7 +432,7 @@ struct QuickLinksView: View {
                     .font(.system(size: 13.5))
                     .foregroundStyle(selectedGroupName == nil ? helloSecondary : helloText)
             }
-            .toggleStyle(.switch)
+            .toggleStyle(.switch).helloPointer()
             .controlSize(.small)
             .disabled(selectedGroupName == nil)
 
@@ -452,7 +453,7 @@ struct QuickLinksView: View {
                     .padding(.vertical, 9)
                     .background(helloAccent, in: RoundedRectangle(cornerRadius: 9))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.plain).helloPointer()
         }
         .padding(.horizontal, 24)
         .frame(height: 64)
@@ -593,7 +594,7 @@ struct QuickLinkEditorSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .popover(isPresented: $showGroupMenu, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 2) {
                         dropdownItem("未分组", selected: group.isEmpty && !isCreatingGroup) {
@@ -666,7 +667,7 @@ struct QuickLinkEditorSheet: View {
                             .offset(x: 4, y: 4)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .help("点击更换本地图标配色")
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -728,7 +729,7 @@ struct QuickLinkEditorSheet: View {
                         .padding(.vertical, 9)
                         .background(helloAccentSoft.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .disabled(isFetchingIcon)
                     .help("从网站页面或 /favicon.ico 获取真实图标")
                 }
@@ -752,7 +753,7 @@ struct QuickLinkEditorSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(.checkbox).helloPointer()
             .disabled(!hasQueryTemplate)
             .opacity(hasQueryTemplate ? 1 : 0.55)
             .onChange(of: urlText) { _ in
@@ -782,7 +783,7 @@ struct QuickLinkEditorSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.plain).helloPointer()
                 .popover(isPresented: $showOpenModeMenu, arrowEdge: .bottom) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {
@@ -818,7 +819,7 @@ struct QuickLinkEditorSheet: View {
                     .font(.system(size: 13))
                     .foregroundStyle(helloText)
             }
-            .toggleStyle(.checkbox)
+            .toggleStyle(.checkbox).helloPointer()
 
             if !errorText.isEmpty {
                 Text(errorText)
@@ -830,7 +831,7 @@ struct QuickLinkEditorSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .font(.system(size: 13))
                     .foregroundStyle(helloText)
                     .padding(.horizontal, 16)
@@ -838,7 +839,7 @@ struct QuickLinkEditorSheet: View {
                     .background(helloSurface, in: RoundedRectangle(cornerRadius: 7))
                     .overlay(RoundedRectangle(cornerRadius: 7).stroke(helloBorder, lineWidth: 1))
                 Button("确定") { save() }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).helloPointer()
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 20)
@@ -902,7 +903,7 @@ struct QuickLinkEditorSheet: View {
             .background(selected ? helloAccentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).helloPointer()
     }
 
     private func cycleIconColor() {
