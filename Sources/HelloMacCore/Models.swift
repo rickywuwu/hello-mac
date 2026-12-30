@@ -368,6 +368,8 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
     public var openAppBundleId: String
     /// 图标颜色（十六进制），空值按名称自动生成
     public var iconColorHex: String
+    /// 从网站获取的图标二进制数据（PNG/ICO 等），空值使用本地生成图标
+    public var iconData: Data?
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -382,7 +384,8 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
         isGeneralSearch: Bool = false,
         openMultiple: Bool = false,
         openAppBundleId: String = "",
-        iconColorHex: String = ""
+        iconColorHex: String = "",
+        iconData: Data? = nil
     ) {
         self.id = id
         self.name = name
@@ -397,6 +400,7 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
         self.openMultiple = openMultiple
         self.openAppBundleId = openAppBundleId
         self.iconColorHex = iconColorHex
+        self.iconData = iconData
     }
 
     /// 拆分为待打开的地址列表

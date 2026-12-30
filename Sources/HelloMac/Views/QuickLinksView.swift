@@ -24,6 +24,37 @@ func quickLinkIconColor(hex: String, fallback: String) -> Color {
     quickLinkHexColor(hex) ?? quickLinkHexColor(quickLinkAutoColorHex(for: fallback)) ?? helloAccent
 }
 
+/// 网页快开图标：优先展示从网站抓取的真实图标，否则使用本地生成的彩色地球图标
+struct QuickLinkIconBadge: View {
+    let iconData: Data?
+    let colorHex: String
+    let fallback: String
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            if let iconData, let image = NSImage(data: iconData) {
+                RoundedRectangle(cornerRadius: size * 0.26)
+                    .fill(helloSurface)
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: size * 0.72, height: size * 0.72)
+                RoundedRectangle(cornerRadius: size * 0.26)
+                    .stroke(helloBorder, lineWidth: 1)
+            } else {
+                RoundedRectangle(cornerRadius: size * 0.26)
+                    .fill(quickLinkIconColor(hex: colorHex, fallback: fallback))
+                Image(systemName: "globe")
+                    .font(.system(size: size * 0.44, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 struct QuickLinksView: View {
     @EnvironmentObject var model: AppModel
     @State private var query = ""
@@ -123,7 +154,7 @@ struct QuickLinksView: View {
     private var categorySidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "bolt.horizontal.fill")
+                Image(systemName: "bolt.fill")
                     .font(.system(size: 13))
                     .foregroundStyle(helloAccent)
                 Text("网页快开")
@@ -221,7 +252,7 @@ struct QuickLinksView: View {
     private var content: some View {
         if filtered.isEmpty {
             EmptyStateView(
-                icon: "bolt.horizontal",
+                icon: "bolt.fill",
                 title: query.isEmpty ? "还没有网页快开" : "没有匹配的网页",
                 message: "点击右下角「新增网页快开」添加常用网址，支持分类、启用开关与分类一键启动。"
             )
@@ -255,14 +286,7 @@ struct QuickLinksView: View {
     private func row(_ link: QuickLink) -> some View {
         let selected = selectedLinkId == link.id
         return HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(quickLinkIconColor(hex: link.iconColorHex, fallback: link.name))
-                Image(systemName: "globe")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 34, height: 34)
+            QuickLinkIconBadge(iconData: link.iconData, colorHex: link.iconColorHex, fallback: link.name, size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(link.name)
@@ -492,6 +516,8 @@ struct QuickLinkEditorSheet: View {
     @State private var openMultiple = false
     @State private var openAppBundleId = ""
     @State private var iconColorHex = ""
+    @State private var iconData: Data?
+    @State private var isFetchingIcon = false
     @State private var browsers: [QuickLinkBrowserOption] = []
     @State private var showGroupMenu = false
     @State private var showOpenModeMenu = false
@@ -610,11 +636,23 @@ struct QuickLinkEditorSheet: View {
                     cycleIconColor()
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(quickLinkIconColor(hex: iconColorHex, fallback: iconFallbackKey))
-                        Image(systemName: "globe")
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(.white)
+                        if let iconData, let nsImage = NSImage(data: iconData) {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(helloSurface)
+                            Image(nsImage: nsImage)
+                                .resizable()
+                                .interpolation(.high)
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 36, height: 36)
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(helloBorder, lineWidth: 1)
+                        } else {
+                            RoundedRectangle(cornerRadius: 12)
+                                .fill(quickLinkIconColor(hex: iconColorHex, fallback: iconFallbackKey))
+                            Image(systemName: "globe")
+                                .font(.system(size: 22, weight: .medium))
+                                .foregroundStyle(.white)
+                        }
                     }
                     .frame(width: 52, height: 52)
                     .overlay(alignment: .bottomTrailing) {
@@ -628,7 +666,7 @@ struct QuickLinkEditorSheet: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help("点击更换图标颜色")
+                .help("点击更换本地图标配色")
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("快开名称").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
@@ -673,17 +711,25 @@ struct QuickLinkEditorSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
 
                     Button {
-                        refreshIconFromInput()
+                        fetchIconFromWebsite()
                     } label: {
-                        Label("获取图标", systemImage: "photo.badge.plus")
-                            .font(.system(size: 12))
-                            .foregroundStyle(helloAccent)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 9)
-                            .background(helloAccentSoft.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+                        HStack(spacing: 5) {
+                            if isFetchingIcon {
+                                ProgressView().controlSize(.mini)
+                                Text("获取中…")
+                            } else {
+                                Label("获取图标", systemImage: "photo.badge.plus")
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(helloAccent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 9)
+                        .background(helloAccentSoft.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
-                    .help("根据网址生成图标配色（本地生成）")
+                    .disabled(isFetchingIcon)
+                    .help("从网站页面或 /favicon.ico 获取真实图标")
                 }
                 Text(openMultiple
                      ? "每行一个网页地址，打开时将同时打开全部网页；搜索词可用 {query} 占位。"
@@ -815,8 +861,18 @@ struct QuickLinkEditorSheet: View {
                 openMultiple = link.openMultiple
                 openAppBundleId = link.openAppBundleId
                 iconColorHex = link.iconColorHex
+                iconData = link.iconData
             } else {
                 group = defaultGroup
+                if let prefilled = ProcessInfo.processInfo.environment["HELLO_QUICK_EDITOR_URL"] {
+                    urlText = prefilled
+                }
+            }
+            if ProcessInfo.processInfo.environment["HELLO_QUICK_EDITOR_AUTOFETCH"] == "1" {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    fetchIconFromWebsite()
+                }
             }
         }
     }
@@ -854,17 +910,28 @@ struct QuickLinkEditorSheet: View {
         iconColorHex = quickLinkPaletteHex[(index + 1) % quickLinkPaletteHex.count]
     }
 
-    private func refreshIconFromInput() {
-        let key: String
+    private func fetchIconFromWebsite() {
         let firstLine = urlText.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let host = URL(string: firstLine.replacingOccurrences(of: "{query}", with: "hello"))?.host, !host.isEmpty {
-            key = host
-        } else if !name.trimmingCharacters(in: .whitespaces).isEmpty {
-            key = name
-        } else {
-            key = firstLine
+        guard !firstLine.isEmpty else {
+            errorText = "请先输入网页地址"
+            return
         }
-        iconColorHex = quickLinkAutoColorHex(for: key)
+        guard TextUtilities.isValidQuickLinkURL(firstLine) else {
+            errorText = "请输入合法的 HTTP(S) 地址后再获取图标"
+            return
+        }
+        isFetchingIcon = true
+        errorText = ""
+        Task { @MainActor in
+            do {
+                let data = try await QuickLinkIconFetcher.fetchIcon(for: firstLine)
+                iconData = data
+                isFetchingIcon = false
+            } catch {
+                isFetchingIcon = false
+                errorText = error.localizedDescription
+            }
+        }
     }
 
     private func save() {
@@ -902,6 +969,7 @@ struct QuickLinkEditorSheet: View {
         item.openMultiple = openMultiple
         item.openAppBundleId = openAppBundleId
         item.iconColorHex = iconColorHex
+        item.iconData = iconData
         onSave(item)
         dismiss()
     }

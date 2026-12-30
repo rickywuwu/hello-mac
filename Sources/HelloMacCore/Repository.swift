@@ -581,13 +581,14 @@ public final class Repository: @unchecked Sendable {
             isGeneralSearch: row.int(9) != 0,
             openMultiple: row.int(10) != 0,
             openAppBundleId: row.text(11),
-            iconColorHex: row.text(12)
+            iconColorHex: row.text(12),
+            iconData: row.optionalBlob(13)
         )
     }
 
     public func listQuickLinks() async throws -> [QuickLink] {
         try await database.async { db in
-            try db.query("SELECT id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled, is_general_search, open_multiple, open_app_bundle_id, icon_color FROM quick_links ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE;") { row in
+            try db.query("SELECT id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled, is_general_search, open_multiple, open_app_bundle_id, icon_color, icon_data FROM quick_links ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE;") { row in
                 self.mapQuickLink(row)
             }
         }
@@ -627,19 +628,21 @@ public final class Repository: @unchecked Sendable {
                 next.sortOrder = order
             }
             try db.execute("""
-            INSERT INTO quick_links(id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled, is_general_search, open_multiple, open_app_bundle_id, icon_color)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO quick_links(id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled, is_general_search, open_multiple, open_app_bundle_id, icon_color, icon_data)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               name = excluded.name, url = excluded.url, group_name = excluded.group_name,
               sort_order = excluded.sort_order, last_opened_at = excluded.last_opened_at,
               updated_at = excluded.updated_at, enabled = excluded.enabled,
               is_general_search = excluded.is_general_search, open_multiple = excluded.open_multiple,
-              open_app_bundle_id = excluded.open_app_bundle_id, icon_color = excluded.icon_color;
+              open_app_bundle_id = excluded.open_app_bundle_id, icon_color = excluded.icon_color,
+              icon_data = excluded.icon_data;
             """, [
                 .text(next.id), .text(next.name), .text(next.url), .text(next.group), .int(next.sortOrder),
                 next.lastOpenedAt.map { .text($0) } ?? .null, .text(next.createdAt), .text(next.updatedAt),
                 .int(next.enabled ? 1 : 0), .int(next.isGeneralSearch ? 1 : 0), .int(next.openMultiple ? 1 : 0),
-                .text(next.openAppBundleId), .text(next.iconColorHex)
+                .text(next.openAppBundleId), .text(next.iconColorHex),
+                next.iconData.map { .blob($0) } ?? .null
             ])
             return next
         }

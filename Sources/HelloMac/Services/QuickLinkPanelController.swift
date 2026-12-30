@@ -26,6 +26,7 @@ struct QuickResult: Identifiable {
     let symbol: String
     let action: QuickResultAction
     var tintHex: String? = nil
+    var iconData: Data? = nil
 }
 
 @MainActor
@@ -114,7 +115,8 @@ final class QuickLinkPanelModel: ObservableObject {
                     subtitle: subtitle,
                     symbol: "globe",
                     action: .openLink(link, raw.isEmpty ? nil : raw),
-                    tintHex: link.iconColorHex
+                    tintHex: link.iconColorHex,
+                    iconData: link.iconData
                 )
             )
         }
@@ -397,14 +399,29 @@ struct QuickLinkPanelView: View {
             onActivate(result)
         } label: {
             VStack(spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(iconBackground)
-                    Image(systemName: result.kind == .category ? result.symbol : "globe")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(.white)
+                if result.kind != .category, let iconData = result.iconData, let image = NSImage(data: iconData) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(helloSurface)
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 27, height: 27)
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(helloBorder, lineWidth: 1)
+                    }
+                    .frame(width: 38, height: 38)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(iconBackground)
+                        Image(systemName: result.kind == .category ? result.symbol : "globe")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: 38, height: 38)
                 }
-                .frame(width: 38, height: 38)
                 Text(result.title)
                     .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
                     .foregroundStyle(titleColor)

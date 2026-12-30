@@ -180,11 +180,12 @@ final class HelloMacTests: XCTestCase {
         let database = try Database(url: dbURL)
         let repo = Repository(database: database)
         let version = try database.sync { try $0.userVersion() }
-        XCTAssertEqual(version, 3)
+        XCTAssertEqual(version, 4)
         let oldLinks = try await repo.listQuickLinks()
         XCTAssertEqual(oldLinks.first?.enabled, true)
         XCTAssertEqual(oldLinks.first?.isGeneralSearch, false)
         XCTAssertEqual(oldLinks.first?.openMultiple, false)
+        XCTAssertNil(oldLinks.first?.iconData)
         var link = try await repo.saveQuickLink(QuickLink(name: "New", url: "https://example.org", group: "G"))
         XCTAssertTrue(link.enabled)
         link.enabled = false
@@ -193,6 +194,7 @@ final class HelloMacTests: XCTestCase {
         link.url = "https://www.baidu.com/s?wd={query}\nhttps://www.google.com/search?q={query}"
         link.openAppBundleId = "com.apple.Safari"
         link.iconColorHex = "3370FF"
+        link.iconData = Data([0x89, 0x50, 0x4E, 0x47])
         _ = try await repo.saveQuickLink(link)
         let listed = try await repo.listQuickLinks()
         let saved = listed.first(where: { $0.id == link.id })
@@ -201,6 +203,7 @@ final class HelloMacTests: XCTestCase {
         XCTAssertEqual(saved?.openMultiple, true)
         XCTAssertEqual(saved?.openAppBundleId, "com.apple.Safari")
         XCTAssertEqual(saved?.iconColorHex, "3370FF")
+        XCTAssertEqual(saved?.iconData, Data([0x89, 0x50, 0x4E, 0x47]))
 
         XCTAssertTrue(TextUtilities.isValidQuickLinkURL("https://www.baidu.com/s?wd={query}"))
         let template = QuickLink(name: "百度", url: "https://www.baidu.com/s?wd={query}", isGeneralSearch: true)

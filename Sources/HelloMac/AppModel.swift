@@ -28,7 +28,7 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .notes: return "note.text"
         case .todos: return "checklist"
-        case .quickLinks: return "bolt.horizontal"
+        case .quickLinks: return "bolt.fill"
         }
     }
 }

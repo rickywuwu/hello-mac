@@ -273,7 +273,7 @@ public final class Database {
         }
     }
 
-    public static let currentVersion = 3
+    public static let currentVersion = 4
 }
 
 extension SQLiteConnection {
@@ -404,7 +404,8 @@ extension SQLiteConnection {
                     is_general_search INTEGER NOT NULL DEFAULT 0,
                     open_multiple INTEGER NOT NULL DEFAULT 0,
                     open_app_bundle_id TEXT NOT NULL DEFAULT '',
-                    icon_color TEXT NOT NULL DEFAULT ''
+                    icon_color TEXT NOT NULL DEFAULT '',
+                    icon_data BLOB
                 );
                 CREATE INDEX IF NOT EXISTS idx_quick_links_sort ON quick_links(group_name, sort_order);
                 CREATE TABLE IF NOT EXISTS settings (
@@ -436,6 +437,13 @@ extension SQLiteConnection {
                     try execute("ALTER TABLE quick_links ADD COLUMN open_app_bundle_id TEXT NOT NULL DEFAULT '';")
                     try execute("ALTER TABLE quick_links ADD COLUMN icon_color TEXT NOT NULL DEFAULT '';")
                     try setUserVersion(3)
+                }
+            }
+            if version < 4 {
+                // v4：网页快开支持从网站获取并保存真实图标 BLOB
+                try transaction {
+                    try execute("ALTER TABLE quick_links ADD COLUMN icon_data BLOB;")
+                    try setUserVersion(4)
                 }
             }
         }
