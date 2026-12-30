@@ -149,9 +149,6 @@ struct CalendarView: View {
                     Text("\(String(format: "%04d", year))年\(month)月")
                         .font(.system(size: 28, weight: .bold))
                         .foregroundStyle(helloText)
-                    Text("月历与事项总览")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(helloSecondary)
                 }
 
                 Button { shiftMonth(1) } label: {
@@ -210,9 +207,6 @@ struct CalendarView: View {
                 legendItem(color: helloAccent, title: "待办")
                 legendItem(color: eventColor, title: "日程")
                 Spacer()
-                Text("点击日期查看当日事项")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(helloSecondary.opacity(0.8))
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 12)
@@ -324,7 +318,7 @@ struct CalendarView: View {
                     Text(DateHelper.displayDate(selectedDate))
                         .font(.system(size: 25, weight: .bold))
                         .foregroundStyle(helloText)
-                    Text("\(selectedOccurrences.count) 项事项")
+                    Text("\(selectedOccurrences.count) 项")
                         .font(.system(size: 13))
                         .foregroundStyle(helloSecondary)
                 }
@@ -653,14 +647,9 @@ struct CalendarEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(itemTitle)
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(helloText)
-                Text(isTodo ? "待办事项与提醒设置" : "日程时间与提醒设置")
-                    .font(.system(size: 13))
-                    .foregroundStyle(helloSecondary)
-            }
+            Text(itemTitle)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(helloText)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("标题")
@@ -701,13 +690,8 @@ struct CalendarEditorSheet: View {
 
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("设置截止时间")
-                                .font(.system(size: 13.5, weight: .medium))
-                            Text(hasDueDate ? "日期与时间在同一个面板中设置" : "未设置截止时间")
-                                .font(.system(size: 12))
-                                .foregroundStyle(helloSecondary)
-                        }
+                        Text("截止时间")
+                            .font(.system(size: 13.5, weight: .medium))
                         Spacer()
                         Toggle("", isOn: $hasDueDate)
                             .labelsHidden()
@@ -744,7 +728,6 @@ struct CalendarEditorSheet: View {
                         .popover(isPresented: $showDeadlinePicker, arrowEdge: .bottom) {
                             HelloDateTimePanel(
                                 title: "选择截止时间",
-                                subtitle: "日期与时间可在同一面板中调整",
                                 date: $dueDate,
                                 time: $dueTime,
                                 quickDates: deadlineQuickDates,
@@ -759,13 +742,8 @@ struct CalendarEditorSheet: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("时间范围")
-                                .font(.system(size: 13.5, weight: .medium))
-                            Text(allDay ? "全天日程" : "点击开始或结束时间进行设置")
-                                .font(.system(size: 12))
-                                .foregroundStyle(helloSecondary)
-                        }
+                        Text("时间范围")
+                            .font(.system(size: 13.5, weight: .medium))
                         Spacer()
                         Toggle("全天", isOn: $allDay)
                             .toggleStyle(.switch).helloPointer()
@@ -784,7 +762,6 @@ struct CalendarEditorSheet: View {
                     .popover(isPresented: $showStartPicker, arrowEdge: .bottom) {
                         HelloDateTimePanel(
                             title: "选择开始时间",
-                            subtitle: allDay ? "选择开始日期" : "日期与时间可在同一面板中调整",
                             date: $startDate,
                             time: allDay ? nil : $startTime,
                             quickDates: eventStartQuickDates,
@@ -805,7 +782,6 @@ struct CalendarEditorSheet: View {
                     .popover(isPresented: $showEndPicker, arrowEdge: .bottom) {
                         HelloDateTimePanel(
                             title: "选择结束时间",
-                            subtitle: allDay ? "选择结束日期" : "日期与时间可在同一面板中调整",
                             date: $endDate,
                             time: allDay ? nil : $endTime,
                             quickDates: eventEndQuickDates,
@@ -849,7 +825,7 @@ struct CalendarEditorSheet: View {
                                 .helloPointer()
                         }
                     } else {
-                        Text("提醒由 macOS 系统通知中心定时发送，应用退出后仍会按时提醒。")
+                        Text("到点后会收到通知，应用退出后仍有效。")
                             .font(.system(size: 12))
                             .foregroundStyle(helloSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -905,7 +881,6 @@ struct CalendarEditorSheet: View {
                     .popover(isPresented: $showRepeatUntilPicker, arrowEdge: .bottom) {
                         HelloDateTimePanel(
                             title: "选择重复结束日期",
-                            subtitle: "到该日期后不再重复",
                             date: $repeatUntil,
                             quickDates: repeatUntilQuickDates,
                             onDone: { showRepeatUntilPicker = false }
@@ -923,7 +898,7 @@ struct CalendarEditorSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 11).stroke(helloBorder, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("备注（可选）")
+                Text("备注")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(helloSecondary)
                 TextField("补充说明、地点或链接…", text: $notes, axis: .vertical)

@@ -240,10 +240,10 @@ final class NotesViewModel: ObservableObject {
             saveState = "saved"
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
             updateSummary(saved.summary)
-        } catch let conflict as SaveConflictError {
+        } catch is SaveConflictError {
             saveState = "error"
-            saveStatus = "保存冲突"
-            conflictMessage = "笔记已被其他操作修改（当前版本 \(conflict.currentRevision)）。"
+            saveStatus = "内容已更新"
+            conflictMessage = "笔记已在其他窗口更新。"
         } catch {
             saveState = "error"
             saveStatus = "保存失败"
@@ -288,11 +288,11 @@ final class NotesViewModel: ObservableObject {
             saveState = "saved"
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
             return EditorSaveResult(ok: true, revision: saved.summary.revision, error: nil, isConflict: false)
-        } catch let conflict as SaveConflictError {
+        } catch is SaveConflictError {
             saveState = "error"
-            saveStatus = "保存冲突"
-            conflictMessage = "笔记已被其他操作修改（当前版本 \(conflict.currentRevision)）。当前草稿仍保留在编辑器中。"
-            return EditorSaveResult(ok: false, revision: nil, error: "保存冲突", isConflict: true)
+            saveStatus = "内容已更新"
+            conflictMessage = "笔记已在其他窗口更新，草稿仍保留在编辑器中。"
+            return EditorSaveResult(ok: false, revision: nil, error: "内容已更新", isConflict: true)
         } catch {
             saveState = "error"
             saveStatus = "保存失败"

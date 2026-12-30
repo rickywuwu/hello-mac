@@ -48,9 +48,8 @@ public final class SQLiteConnection {
         var handle: OpaquePointer?
         let result = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
         guard result == SQLITE_OK, let handle else {
-            let message = handle.map { String(cString: sqlite3_errmsg($0)) } ?? "无法打开数据库"
             if let handle { sqlite3_close(handle) }
-            throw HelloError("打开 SQLite 数据库失败：\(message)")
+            throw HelloError("无法打开本地数据，请稍后重试。")
         }
         db = handle
         sqlite3_busy_timeout(handle, 5000)
@@ -64,43 +63,43 @@ public final class SQLiteConnection {
     }
 
     private func errorMessage() -> String {
-        guard let db else { return "数据库已关闭" }
+        guard let db else { return "数据暂不可用" }
         return String(cString: sqlite3_errmsg(db))
     }
 
     /// 执行多语句脚本（仅用于建表等不含参数的 DDL）
     public func execScript(_ sql: String) throws {
-        guard let db else { throw HelloError("数据库已关闭") }
+        guard let db else { throw HelloError("数据暂不可用") }
         var errorPointer: UnsafeMutablePointer<CChar>?
         let result = sqlite3_exec(db, sql, nil, nil, &errorPointer)
         guard result == SQLITE_OK else {
             let message = errorPointer.map { String(cString: $0) } ?? errorMessage()
             if let errorPointer { sqlite3_free(errorPointer) }
-            throw HelloError("SQL 脚本执行失败：\(message)")
+            throw HelloError("数据初始化失败：\(message)")
         }
     }
 
     @discardableResult
     public func execute(_ sql: String, _ args: [SQLValue] = []) throws -> Int {
-        guard let db else { throw HelloError("数据库已关闭") }
+        guard let db else { throw HelloError("数据暂不可用") }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw HelloError("SQL 准备失败：\(errorMessage())")
+            throw HelloError("数据处理失败")
         }
         defer { sqlite3_finalize(statement) }
         try bind(args, to: statement)
         let stepResult = sqlite3_step(statement)
         guard stepResult == SQLITE_DONE || stepResult == SQLITE_ROW else {
-            throw HelloError("SQL 执行失败：\(errorMessage())")
+            throw HelloError("数据保存失败：\(errorMessage())")
         }
         return Int(sqlite3_changes(db))
     }
 
     public func query<T>(_ sql: String, _ args: [SQLValue] = [], map: (SQLRow) throws -> T) throws -> [T] {
-        guard let db else { throw HelloError("数据库已关闭") }
+        guard let db else { throw HelloError("数据暂不可用") }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw HelloError("SQL 准备失败：\(errorMessage())")
+            throw HelloError("数据处理失败")
         }
         defer { sqlite3_finalize(statement) }
         try bind(args, to: statement)
@@ -112,7 +111,7 @@ public final class SQLiteConnection {
             } else if stepResult == SQLITE_DONE {
                 break
             } else {
-                throw HelloError("SQL 查询失败：\(errorMessage())")
+                throw HelloError("数据读取失败：\(errorMessage())")
             }
         }
         return rows
@@ -162,7 +161,7 @@ public final class SQLiteConnection {
 
     /// 在线备份到独立文件（包含 WAL 中已提交的数据）
     public func backup(to destination: URL) throws {
-        guard let db else { throw HelloError("数据库已关闭") }
+        guard let db else { throw HelloError("数据暂不可用") }
         let fileManager = FileManager.default
         if fileManager.fileExists(atPath: destination.path) {
             try fileManager.removeItem(at: destination)
@@ -170,16 +169,16 @@ public final class SQLiteConnection {
         var destinationDB: OpaquePointer?
         guard sqlite3_open_v2(destination.path, &destinationDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK,
               let destinationDB else {
-            throw HelloError("无法创建备份数据库：\(errorMessage())")
+            throw HelloError("无法创建备份文件")
         }
         defer { sqlite3_close(destinationDB) }
         guard let backup = sqlite3_backup_init(destinationDB, "main", db, "main") else {
-            throw HelloError("无法启动在线备份：\(errorMessage())")
+            throw HelloError("无法创建备份文件")
         }
         let stepResult = sqlite3_backup_step(backup, -1)
         let finishResult = sqlite3_backup_finish(backup)
         guard stepResult == SQLITE_DONE && finishResult == SQLITE_OK else {
-            throw HelloError("在线备份失败：\(errorMessage())")
+            throw HelloError("备份失败，请稍后重试")
         }
     }
 
@@ -213,7 +212,7 @@ public final class Database {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard let connection = self.connection else {
-                    continuation.resume(throwing: HelloError("数据库已关闭"))
+                    continuation.resume(throwing: HelloError("数据暂不可用"))
                     return
                 }
                 do {
@@ -227,7 +226,7 @@ public final class Database {
 
     public func sync<T>(_ body: (SQLiteConnection) throws -> T) throws -> T {
         try queue.sync {
-            guard let connection else { throw HelloError("数据库已关闭") }
+            guard let connection else { throw HelloError("数据暂不可用") }
             return try body(connection)
         }
     }
@@ -256,10 +255,10 @@ public final class Database {
                     try fileManager.copyItem(at: source, to: self.url)
                     let newConnection = try SQLiteConnection(url: self.url)
                     guard try newConnection.integrityCheck() else {
-                        throw HelloError("恢复后的数据库完整性检查失败")
+                        throw HelloError("恢复失败，备份文件不完整")
                     }
                     guard try newConnection.userVersion() <= Database.currentVersion else {
-                        throw HelloError("备份数据库版本高于当前应用版本")
+                        throw HelloError("备份来自更高版本，无法恢复")
                     }
                     try newConnection.migrate()
                     self.connection = newConnection
@@ -280,7 +279,7 @@ extension SQLiteConnection {
     public func migrate() throws {
         let version = try userVersion()
         if version > Database.currentVersion {
-            throw HelloError("数据库版本（\(version)）高于当前应用支持的版本（\(Database.currentVersion)），已拒绝写入。")
+            throw HelloError("当前数据版本过高，无法打开。")
         }
         if version == 0 {
             try transaction {

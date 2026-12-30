@@ -187,7 +187,7 @@ struct HelloQuickDateChoice: Identifiable {
 /// 统一的宽幅日期时间弹出面板：大月历 + 快捷日期 + 可选的时间与时点预设
 struct HelloDateTimePanel: View {
     let title: String
-    let subtitle: String
+    var subtitle: String = ""
     @Binding var date: Date
     var time: Binding<Date>? = nil
     var quickDates: [HelloQuickDateChoice] = []
@@ -242,9 +242,11 @@ struct HelloDateTimePanel: View {
                     Text(title)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(helloText)
-                    Text(subtitle)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(helloSecondary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(helloSecondary)
+                    }
                 }
                 Spacer()
                 Text(summaryLabel)

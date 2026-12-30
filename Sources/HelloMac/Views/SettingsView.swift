@@ -8,7 +8,7 @@ struct SettingsView: View {
     @State private var displayName = ""
     @State private var counts: [String: Int] = [:]
     @State private var notificationStatus = "检查中…"
-    @State private var scheduledSummary = "已排期提醒：检查中…"
+    @State private var scheduledSummary = "待提醒：检查中…"
     @State private var busy = false
     @State private var statusText = ""
     @State private var testStatus = ""
@@ -21,14 +21,9 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("设置")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundStyle(helloText)
-                    Text("个性化、提醒与本地数据管理")
-                        .font(.system(size: 13.5))
-                        .foregroundStyle(helloSecondary)
-                }
+                Text("设置")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(helloText)
 
                 section("外观") {
                     Picker("主题", selection: Binding(get: { model.themeMode }, set: { value in
@@ -45,7 +40,7 @@ struct SettingsView: View {
                 section("基础") {
                     HStack(spacing: 12) {
                         Text("问候语称呼").frame(width: 120, alignment: .leading)
-                        TextField("可选，例如：Ricky", text: $displayName)
+                        TextField("例如：Ricky", text: $displayName)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 13.5))
                             .frame(maxWidth: 300)
@@ -72,7 +67,7 @@ struct SettingsView: View {
                         }
                         .labelsHidden()
                         .frame(width: 190)
-                        Text("前台也可在 350ms 内双击 Command 唤起")
+                        Text("前台双击 Command 也可唤起")
                             .font(.system(size: 12.5))
                             .foregroundStyle(helloSecondary)
                     }
@@ -93,7 +88,7 @@ struct SettingsView: View {
                         .helloPointer()
                         .frame(maxWidth: 360)
                     }
-                    Text("工作日志与工作笔记在输入后按该间隔写入本地 SQLite；降低保存频率可减少磁盘写入与笔记搜索索引重建。切换页面时会在后台立即保存而不阻塞界面，退出前会等待保存完成，不会丢失已输入内容。")
+                    Text("输入后按所选间隔自动保存，切换页面或退出前也会保存。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
@@ -143,7 +138,7 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Text("提醒由 macOS 系统通知中心定时发送：到点后应用前台会显示横幅并播放提示音，应用退出后已排期的提醒仍会按时送达。若收不到提醒，请先确认系统通知权限已允许，再用「发送测试提醒」验证。")
+                    Text("到点后会收到通知，应用退出后仍有效。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
@@ -176,7 +171,7 @@ struct SettingsView: View {
                         Button {
                             Task { await exportMarkdown() }
                         } label: {
-                            Label("导出 Markdown", systemImage: "doc.text")
+                            Label("导出文档", systemImage: "doc.text")
                         }
                         .helloPointer()
                         .disabled(busy)
@@ -197,13 +192,13 @@ struct SettingsView: View {
                             .foregroundStyle(helloSecondary)
                             .textSelection(.enabled)
                     }
-                    Text("完整备份包含独立快照 Hello.hellobackup 与 manifest.json（兼容导入旧版 Hello.sqlite3）；Markdown 适合阅读归档，不承担完整恢复。恢复前会先校验完整性、版本与外键，并自动保留恢复前快照。")
+                    Text("完整备份可恢复全部数据；导出文档适合阅读归档。恢复前会自动备份当前数据。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
                 }
 
-                Text("Hello \(AppInfo.versionLabel) · 纯本地、离线可用的 macOS 工作台 · 作者：Ricky")
+                Text("Hello \(AppInfo.versionLabel)")
                     .font(.system(size: 12.5))
                     .foregroundStyle(helloSecondary.opacity(0.75))
             }
@@ -270,7 +265,7 @@ struct SettingsView: View {
                         DispatchQueue.main.async {
                             model.refreshReminders()
                             refreshNotificationStatus()
-                            testStatus = "权限请求已完成，可点击「发送测试提醒」验证效果"
+                            testStatus = "权限已更新"
                         }
                     }
                 }
@@ -306,8 +301,8 @@ struct SettingsView: View {
                 model.refreshReminders()
                 let content = UNMutableNotificationContent()
                 content.title = "Hello 测试提醒"
-                content.subtitle = "定时提醒工作正常"
-                content.body = "这是一条验证系统通知权限与提醒调度的测试通知。"
+                content.subtitle = "测试通知"
+                content.body = "这是一条测试通知。"
                 content.sound = .default
                 let request = UNNotificationRequest(
                     identifier: "hello-reminder-test-\(UUID().uuidString)",
@@ -319,7 +314,7 @@ struct SettingsView: View {
                         if let addError {
                             testStatus = "测试提醒发送失败：\(addError.localizedDescription)"
                         } else {
-                            testStatus = "已发送测试提醒，1 秒后应出现系统通知横幅"
+                            testStatus = "已发送测试提醒"
                         }
                         sendingTest = false
                         refreshNotificationStatus()
@@ -341,8 +336,8 @@ struct SettingsView: View {
             let text: String
             switch settings.authorizationStatus {
             case .authorized: text = "已允许"
-            case .denied: text = "已拒绝（可在系统设置中开启）"
-            case .notDetermined: text = "未请求"
+            case .denied: text = "已拒绝"
+            case .notDetermined: text = "未开启"
             case .provisional: text = "临时允许"
             @unknown default: text = "未知"
             }
@@ -361,11 +356,11 @@ struct SettingsView: View {
                 .min()
             let text: String
             if scheduled.isEmpty {
-                text = "已排期提醒：暂无（开启提醒的事项保存后会自动排期）"
+                text = "待提醒：暂无"
             } else if let nextDate {
-                text = "已排期提醒：\(scheduled.count) 条 · 最近一条 \(DateHelper.displayShort(DateHelper.key(from: nextDate))) \(DateHelper.timeOfDay(from: nextDate))"
+                text = "待提醒：\(scheduled.count) 条 · 最近 \(DateHelper.displayShort(DateHelper.key(from: nextDate))) \(DateHelper.timeOfDay(from: nextDate))"
             } else {
-                text = "已排期提醒：\(scheduled.count) 条"
+                text = "待提醒：\(scheduled.count) 条"
             }
             DispatchQueue.main.async {
                 scheduledSummary = text
@@ -408,8 +403,8 @@ struct SettingsView: View {
         defer { busy = false }
         do {
             let folder = try await model.exportMarkdownArchive()
-            statusText = "Markdown 已导出：\(folder.path)"
-            model.showToast("Markdown 已导出")
+            statusText = "文档已导出：\(folder.path)"
+            model.showToast("文档已导出")
         } catch {
             errorMessage = error.localizedDescription
         }

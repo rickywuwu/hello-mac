@@ -140,7 +140,7 @@ final class AppModel: ObservableObject {
                 categoryLaunchGroups = []
             }
         } catch {
-            showToast("读取设置失败：\(error.localizedDescription)")
+            showToast("读取设置失败")
         }
     }
 
@@ -360,7 +360,7 @@ final class AppModel: ObservableObject {
     func openQuickLink(_ link: QuickLink, query: String? = nil) async throws {
         let urls = TextUtilities.resolveQuickLinkURLs(link, query: query)
         guard !urls.isEmpty else {
-            throw HelloError("链接地址不合法")
+            throw HelloError("网址无效")
         }
         var opened = 0
         for url in urls {
@@ -445,7 +445,7 @@ final class AppModel: ObservableObject {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
         let root = URL(fileURLWithPath: backupDirectory, isDirectory: true)
-            .appendingPathComponent("Markdown-\(formatter.string(from: Date()))", isDirectory: true)
+            .appendingPathComponent("导出文档-\(formatter.string(from: Date()))", isDirectory: true)
         _ = try await MarkdownExporter.exportToDirectory(repository: repository, directory: root)
         return root
     }

@@ -608,7 +608,7 @@ public final class Repository: @unchecked Sendable {
             candidateLines = [link.url.trimmingCharacters(in: .whitespacesAndNewlines)]
         }
         guard !candidateLines.isEmpty, candidateLines.allSatisfy({ TextUtilities.isValidQuickLinkURL($0) }) else {
-            throw HelloError("请输入合法的 HTTP(S) 地址（需包含主机名，不能包含账号密码）")
+            throw HelloError("请输入有效的网址")
         }
         var item = link
         item.name = link.name.trimmingCharacters(in: .whitespacesAndNewlines)

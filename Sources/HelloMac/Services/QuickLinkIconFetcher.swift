@@ -12,7 +12,7 @@ enum QuickLinkIconFetcher {
               let scheme = inputURL.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
               let host = inputURL.host, !host.isEmpty else {
-            throw HelloError("请先输入合法的网页地址再获取图标")
+            throw HelloError("请先输入有效的网址")
         }
 
         var candidates: [URL] = []

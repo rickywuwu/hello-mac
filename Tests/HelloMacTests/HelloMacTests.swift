@@ -253,7 +253,7 @@ final class HelloMacTests: XCTestCase {
             _ = try await repo.saveQuickLink(QuickLink(name: "坏链接", url: "javascript:alert(1)"))
             XCTFail("应拒绝非法链接")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("合法"))
+            XCTAssertTrue(error.localizedDescription.contains("有效"))
         }
         _ = try await repo.createNote(title: "备份笔记", folderId: nil, tagIds: [], html: "<p>备份内容</p>")
         _ = try await repo.saveTodo(TodoItem(title: "备份待办", dueDate: "2026-12-30"))

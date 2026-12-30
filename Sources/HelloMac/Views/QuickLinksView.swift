@@ -237,7 +237,7 @@ struct QuickLinksView: View {
             Spacer()
             HStack(spacing: 6) {
                 Image(systemName: "keyboard")
-                Text("↑↓←→ 选择 · ↩ 打开 · 全局快速打开 \(HotKeyOption.option(for: model.quickLinkHotkey).label)")
+                Text("↑↓←→ 选择 · ↩ 打开")
             }
             .font(.system(size: 12))
             .foregroundStyle(helloSecondary)
@@ -254,7 +254,7 @@ struct QuickLinksView: View {
             EmptyStateView(
                 icon: "bolt.fill",
                 title: query.isEmpty ? "还没有网页快开" : "没有匹配的网页",
-                message: "点击右下角「新增网页快开」添加常用网址，支持分类、启用开关与分类一键启动。"
+                message: "点击右下角「新增网页快开」添加常用网址。"
             )
             .background(helloCanvas)
         } else {
@@ -428,20 +428,13 @@ struct QuickLinksView: View {
                     Task { await model.setCategoryLaunch(group: group, enabled: value) }
                 }
             )) {
-                Text("开启分类启动（一键打开该分类下的所有网页）")
+                Text("一键打开该分类")
                     .font(.system(size: 13.5))
                     .foregroundStyle(selectedGroupName == nil ? helloSecondary : helloText)
             }
             .toggleStyle(.switch).helloPointer()
             .controlSize(.small)
             .disabled(selectedGroupName == nil)
-
-            if let group = selectedGroupName, !model.categoryLaunchGroups.contains(group) {
-                Text("在快速打开中搜索「\(group)」即可看到分类启动")
-                    .font(.system(size: 12))
-                    .foregroundStyle(helloSecondary)
-                    .lineLimit(1)
-            }
             Spacer()
             Button {
                 isCreating = true
@@ -668,7 +661,7 @@ struct QuickLinkEditorSheet: View {
                     }
                 }
                 .buttonStyle(.plain).helloPointer()
-                .help("点击更换本地图标配色")
+                .help("更换图标配色")
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("快开名称").font(.system(size: 12.5, weight: .medium)).foregroundStyle(helloSecondary)
@@ -689,7 +682,7 @@ struct QuickLinkEditorSheet: View {
                         if openMultiple {
                             ZStack(alignment: .topLeading) {
                                 if urlText.isEmpty {
-                                    Text("输入网页地址，每行一个，例如 https://…")
+                                    Text("输入网址，每行一个，例如 https://…")
                                         .font(.system(size: 13))
                                         .foregroundStyle(helloSecondary)
                                         .padding(.horizontal, 11)
@@ -702,7 +695,7 @@ struct QuickLinkEditorSheet: View {
                                     .frame(height: 96)
                             }
                         } else {
-                            TextField("输入网页地址，例如 https://…", text: $urlText)
+                            TextField("输入网址，例如 https://…", text: $urlText)
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 14))
                                 .padding(.horizontal, 12)
@@ -731,11 +724,11 @@ struct QuickLinkEditorSheet: View {
                     }
                     .buttonStyle(.plain).helloPointer()
                     .disabled(isFetchingIcon)
-                    .help("从网站页面或 /favicon.ico 获取真实图标")
+                    .help("自动获取网站图标")
                 }
                 Text(openMultiple
-                     ? "每行一个网页地址，打开时将同时打开全部网页；搜索词可用 {query} 占位。"
-                     : "如需设置成搜索，请将网页地址中搜索词替换为 \"{query}\"。例如：https://www.baidu.com/s?wd={query}")
+                     ? "每行一个网址，打开时会全部打开。"
+                     : "把网址中的搜索词换成 {query} 即可设为搜索，例如 https://www.baidu.com/s?wd={query}")
                     .font(.system(size: 11.5))
                     .foregroundStyle(helloSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -747,7 +740,7 @@ struct QuickLinkEditorSheet: View {
                     Text("设为通用搜索")
                         .font(.system(size: 13))
                         .foregroundStyle(helloText)
-                    Text("像「百度搜索」一样，在快速打开中输入任意内容即可匹配显示该搜索")
+                    Text("在快速打开中输入任意内容即可匹配")
                         .font(.system(size: 11.5))
                         .foregroundStyle(helloSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -808,7 +801,7 @@ struct QuickLinkEditorSheet: View {
                     .background(helloSurface)
                 }
 
-                Text("若未找到对应浏览器，将自动使用系统默认浏览器打开")
+                Text("找不到时使用系统默认浏览器")
                     .font(.system(size: 11.5))
                     .foregroundStyle(helloSecondary)
             }
@@ -919,7 +912,7 @@ struct QuickLinkEditorSheet: View {
             return
         }
         guard TextUtilities.isValidQuickLinkURL(firstLine) else {
-            errorText = "请输入合法的 HTTP(S) 地址后再获取图标"
+            errorText = "请输入有效的网址后再获取图标"
             return
         }
         isFetchingIcon = true
@@ -950,11 +943,11 @@ struct QuickLinkEditorSheet: View {
             return
         }
         guard lines.allSatisfy({ TextUtilities.isValidQuickLinkURL($0) }) else {
-            errorText = "请输入合法的 HTTP(S) 地址（需包含主机名，不能包含账号密码），支持使用 {query} 作为搜索词"
+            errorText = "请输入有效的网址"
             return
         }
         if isGeneralSearch && !urlText.contains("{query}") {
-            errorText = "设为通用搜索前，请在网页地址中包含 {query} 搜索词"
+            errorText = "请先在网址中包含 {query}"
             return
         }
         let finalGroup = effectiveGroup

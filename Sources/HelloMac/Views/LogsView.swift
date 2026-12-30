@@ -13,13 +13,6 @@ private enum LogGroupingMode: String, CaseIterable, Identifiable {
         case .week: return "按周"
         }
     }
-
-    var subtitle: String {
-        switch self {
-        case .month: return "按月分组"
-        case .week: return "按周分组"
-        }
-    }
 }
 
 struct LogsView: View {
@@ -123,7 +116,7 @@ struct LogsView: View {
                 }
             }
         }
-        .alert("保存冲突", isPresented: Binding(get: { conflictRevision != nil }, set: { if !$0 { conflictRevision = nil } })) {
+        .alert("日志已更新", isPresented: Binding(get: { conflictRevision != nil }, set: { if !$0 { conflictRevision = nil } })) {
             Button("重新载入") {
                 conflictRevision = nil
                 Task { await load(date: selectedDate) }
@@ -132,7 +125,7 @@ struct LogsView: View {
                 conflictRevision = nil
             }
         } message: {
-            Text("该日志已被其他操作修改。可重新载入最新版本，或保留当前草稿并复制内容后再处理。")
+            Text("这条日志已在其他窗口更新。可重新载入最新内容，或保留当前草稿。")
         }
     }
 
@@ -143,7 +136,7 @@ struct LogsView: View {
                     Text("历史日志")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(helloText)
-                    Text(normalizedSearch.isEmpty ? "共 \(model.logs.count) 篇 · \(groupingMode.subtitle)" : "找到 \(filteredLogs.count) 篇")
+                    Text(normalizedSearch.isEmpty ? "共 \(model.logs.count) 篇" : "找到 \(filteredLogs.count) 篇")
                         .font(.system(size: 11.5))
                         .foregroundStyle(helloSecondary)
                 }
@@ -393,14 +386,9 @@ struct LogsView: View {
                 .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("选择日期")
-                                    .font(.system(size: 18, weight: .bold))
-                                    .foregroundStyle(helloText)
-                                Text("按日期浏览历史日志")
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(helloSecondary)
-                            }
+                            Text("选择日期")
+                                .font(.system(size: 18, weight: .bold))
+                                .foregroundStyle(helloText)
                             Spacer()
                             Text(DateHelper.displayDate(DateHelper.key(from: pickerDate)))
                                 .font(.system(size: 13, weight: .medium))
@@ -422,12 +410,6 @@ struct LogsView: View {
                         Divider()
 
                         HStack {
-                            HStack(spacing: 5) {
-                                Circle().fill(Color.gray.opacity(0.7)).frame(width: 5, height: 5)
-                                Text("有日志的日期会显示圆点")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(helloSecondary)
-                            }
                             Spacer()
                             Button("完成") { showDatePicker = false }
                                 .buttonStyle(.borderedProminent)
@@ -503,9 +485,6 @@ struct LogsView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(helloSecondary)
                 Spacer()
-                Text("数据仅保存在本机 SQLite")
-                    .font(.system(size: 12))
-                    .foregroundStyle(helloSecondary.opacity(0.75))
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 10)
@@ -572,14 +551,14 @@ struct LogsView: View {
             }
             return true
         } catch let conflict as SaveConflictError {
-            saveStatus = "保存冲突"
+            saveStatus = "内容已更新"
             saveState = "error"
             conflictRevision = conflict.currentRevision
             return false
         } catch {
             saveStatus = "保存失败"
             saveState = "error"
-            model.showToast("保存日志失败：\(error.localizedDescription)")
+            model.showToast("保存失败：\(error.localizedDescription)")
             return false
         }
     }
@@ -821,14 +800,9 @@ struct AddTodoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("新建待办")
-                    .font(.system(size: 21, weight: .bold))
-                    .foregroundStyle(helloText)
-                Text("为 \(DateHelper.displayShort(initialDate)) 添加一条待办事项")
-                    .font(.system(size: 13))
-                    .foregroundStyle(helloSecondary)
-            }
+            Text("新建待办")
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(helloText)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("待办标题")
@@ -901,7 +875,6 @@ struct AddTodoSheet: View {
                 .popover(isPresented: $showDeadlinePicker, arrowEdge: .bottom) {
                     HelloDateTimePanel(
                         title: "选择截止时间",
-                        subtitle: "日期与时间可在同一面板中调整",
                         date: $dueDate,
                         time: $dueTime,
                         quickDates: quickDates,

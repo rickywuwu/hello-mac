@@ -92,7 +92,7 @@ public enum BackupService {
         } else if fileManager.fileExists(atPath: legacySnapshotURL.path) {
             snapshotURL = legacySnapshotURL
         } else {
-            throw BackupServiceError.invalidBackup("备份目录中缺少 \(snapshotFilename)")
+            throw BackupServiceError.invalidBackup("备份文件不完整")
         }
         let manifestURL = folder.appendingPathComponent("manifest.json")
         let manifest: BackupManifest
@@ -100,27 +100,27 @@ public enum BackupService {
             do {
                 manifest = try JSONDecoder().decode(BackupManifest.self, from: Data(contentsOf: manifestURL))
             } catch {
-                throw BackupServiceError.invalidBackup("manifest.json 格式不正确")
+                throw BackupServiceError.invalidBackup("备份信息已损坏")
             }
             guard manifest.app == "hello-mac" else {
-                throw BackupServiceError.invalidBackup("这不是 Hello Mac 的备份")
+                throw BackupServiceError.invalidBackup("这不是有效的 Hello 备份")
             }
             guard manifest.schemaVersion <= Database.currentVersion else {
-                throw BackupServiceError.invalidBackup("备份版本高于当前应用")
+                throw BackupServiceError.invalidBackup("备份来自更高版本，请升级后再导入")
             }
         } else {
             manifest = BackupManifest(logs: 0, notes: 0, todos: 0, events: 0, quickLinks: 0, assets: 0)
         }
         let connection = try SQLiteConnection(url: snapshotURL)
         guard try connection.integrityCheck() else {
-            throw BackupServiceError.invalidBackup("备份数据库完整性校验失败")
+            throw BackupServiceError.invalidBackup("备份文件已损坏")
         }
         guard try connection.userVersion() > 0, try connection.userVersion() <= Database.currentVersion else {
-            throw BackupServiceError.invalidBackup("备份数据库版本不受支持")
+            throw BackupServiceError.invalidBackup("备份版本不受支持")
         }
         let foreignKeyIssues = try connection.foreignKeyCheck()
         guard foreignKeyIssues.isEmpty else {
-            throw BackupServiceError.invalidBackup("备份数据库外键校验失败")
+            throw BackupServiceError.invalidBackup("备份数据不完整")
         }
         return (manifest, snapshotURL)
     }

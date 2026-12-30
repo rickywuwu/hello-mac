@@ -287,7 +287,7 @@ struct NotesView: View {
                 Image(systemName: "keyboard")
                     .font(.system(size: 12))
                     .foregroundStyle(helloSecondary.opacity(0.8))
-                    .help("↑↓←→ 选择笔记，回车打开编辑")
+                    .help("↑↓←→ 选择 · ↩ 打开")
                 if vm.loadingNotes {
                     ProgressView().controlSize(.mini)
                 }
@@ -296,7 +296,7 @@ struct NotesView: View {
             .frame(height: 56)
             Rectangle().fill(helloBorder).frame(height: 1)
             if vm.notes.isEmpty && !vm.loadingNotes {
-                EmptyStateView(icon: "note.text", title: "没有笔记", message: "点击左上角新建笔记，或调整搜索与筛选条件。")
+                EmptyStateView(icon: "note.text", title: "没有笔记", message: "点击左上角新建笔记。")
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -517,7 +517,7 @@ struct NotesView: View {
             }
             .background(helloSurface)
         } else {
-            EmptyStateView(icon: "note.text", title: "选择或新建一条笔记", message: "支持图片、表格、代码块与列表，内容仅保存在本机。")
+            EmptyStateView(icon: "note.text", title: "选择或新建一条笔记", message: "支持图片、表格、代码块与列表。")
         }
     }
 

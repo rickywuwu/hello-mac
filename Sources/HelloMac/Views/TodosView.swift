@@ -75,7 +75,7 @@ struct TodosView: View {
                 Image(systemName: "keyboard")
                     .font(.system(size: 12))
                     .foregroundStyle(helloSecondary.opacity(0.8))
-                    .help("↑↓←→ 选择待办，回车打开编辑")
+                    .help("↑↓←→ 选择 · ↩ 打开")
                 Text("共 \(model.todos.count) 项 · 进行中 \(activeCount)")
                     .font(.system(size: 13))
                     .foregroundStyle(helloSecondary)
@@ -88,7 +88,7 @@ struct TodosView: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         if filteredTodos.isEmpty {
-                            EmptyStateView(icon: "checklist", title: "没有符合条件的待办", message: "在上方输入标题并回车，开始规划今天的工作。")
+                            EmptyStateView(icon: "checklist", title: "没有待办", message: "在上方添加一条待办。")
                                 .frame(minHeight: 360)
                         } else {
                             ForEach(filteredTodos) { todo in
@@ -157,9 +157,6 @@ struct TodosView: View {
                 Text("待办")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(helloText)
-                Text("规划并追踪今天的工作")
-                    .font(.system(size: 13))
-                    .foregroundStyle(helloSecondary)
                 Spacer()
             }
             HStack(spacing: 10) {
@@ -167,7 +164,7 @@ struct TodosView: View {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 14))
                         .foregroundStyle(helloSecondary)
-                    TextField("添加一条待办，按回车保存…", text: $newTitle)
+                    TextField("添加待办，按回车保存", text: $newTitle)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14.5))
                         .onSubmit { Task { await addTodo() } }
