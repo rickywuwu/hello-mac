@@ -232,6 +232,73 @@ a:focus-visible {
   box-shadow: none;
 }
 
+.calendar-add-btn {
+  color: var(--tint);
+}
+
+.calendar-add-btn:hover {
+  background: var(--tint-soft);
+  border-color: transparent;
+}
+
+.calendar-create-form {
+  display: grid;
+  gap: 18px;
+}
+
+.calendar-create-date {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.calendar-create-types {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.calendar-create-type {
+  display: grid;
+  gap: 4px;
+  min-height: 68px;
+  padding: 11px 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.calendar-create-type input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.calendar-create-type span {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.calendar-create-type small {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.calendar-create-type.is-active {
+  border-color: var(--tint);
+  background: var(--tint-soft);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.calendar-create-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
 .search-box {
   background: var(--surface-input);
   border-color: var(--line-subtle);

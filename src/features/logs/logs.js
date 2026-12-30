@@ -15,6 +15,7 @@ import {
 } from '../../core/date.js';
 import { escapeHtml, debounce } from '../../core/utils.js';
 import { ICONS, showToast } from '../../core/dom.js';
+import { showModal } from '../../core/modal.js';
 import { sortTodos, priorityLabel, importanceLabel, normalizeImportance } from '../todos/todo-utils.js';
 import { getDueInfo } from '../../core/date.js';
 
@@ -49,6 +50,7 @@ export function createLogsView(ctx) {
   function renderCalendar() {
     if (!refs.calendarGrid) return;
     const logDates = new Set(logs.map((log) => log.date));
+    const todoDates = new Set(todos.filter((todo) => todo.dueDate && !todo.completed).map((todo) => todo.dueDate));
     const today = todayKey();
     const cells = getMonthCells(viewYear, viewMonth);
 
@@ -60,11 +62,100 @@ export function createLogsView(ctx) {
         if (cell.dateKey === today) classes.push('is-today');
         if (cell.dateKey === selectedDate) classes.push('is-selected');
         if (logDates.has(cell.dateKey)) classes.push('has-log');
-        return `<button class="${classes.join(' ')}" type="button" data-action="select-date" data-date="${cell.dateKey}" aria-label="${cell.dateKey}">
-          <span>${cell.day}</span>${logDates.has(cell.dateKey) ? '<i class="calendar-dot"></i>' : ''}
+        if (todoDates.has(cell.dateKey)) classes.push('has-todo');
+        const markers = `${logDates.has(cell.dateKey) ? '<i class="calendar-dot calendar-dot-log"></i>' : ''}${todoDates.has(cell.dateKey) ? '<i class="calendar-dot calendar-dot-todo"></i>' : ''}`;
+        const ariaLabel = `${cell.dateKey}${logDates.has(cell.dateKey) ? '，有工作日志' : ''}${todoDates.has(cell.dateKey) ? '，有待办' : ''}`;
+        return `<button class="${classes.join(' ')}" type="button" data-action="select-date" data-date="${cell.dateKey}" aria-label="${ariaLabel}">
+          <span>${cell.day}</span><span class="calendar-markers">${markers}</span>
         </button>`;
       })
       .join('');
+  }
+
+  /** 在当前选中日期创建待办或打开工作日志 */
+  async function openCalendarCreateModal() {
+    const date = selectedDate;
+    const content = `
+      <form class="calendar-create-form" id="calendarCreateForm" autocomplete="off">
+        <div class="calendar-create-date">${escapeHtml(formatChineseDate(date))}</div>
+        <div class="calendar-create-types" role="radiogroup" aria-label="事项类型">
+          <label class="calendar-create-type is-active"><input type="radio" name="calendarItemType" value="todo" checked><span>待办事项</span><small>创建后会出现在待办列表和日历上</small></label>
+          <label class="calendar-create-type"><input type="radio" name="calendarItemType" value="log"><span>工作日志</span><small>切换到这一天的日志编辑区</small></label>
+        </div>
+        <div id="calendarTodoFields">
+          <label class="form-field"><span>事项名称</span><input id="calendarTodoTitle" type="text" maxlength="200" placeholder="例如：完成方案评审" autofocus></label>
+          <div class="calendar-create-row">
+            <label class="form-field"><span>截止时间（可选）</span><input id="calendarTodoTime" type="time"></label>
+            <label class="form-field"><span>优先级</span><select id="calendarTodoPriority"><option value="high">高</option><option value="medium" selected>中</option><option value="low">低</option></select></label>
+          </div>
+        </div>
+        <div class="form-error" id="calendarCreateError" hidden></div>
+      </form>`;
+    const footer = `
+      <button class="btn ghost" type="button" data-modal-close data-modal-value="cancel">取消</button>
+      <button class="btn primary" type="submit" form="calendarCreateForm">创建</button>`;
+
+    const result = await showModal({
+      title: '在日历上创建事项',
+      content,
+      footer,
+      className: 'modal-md calendar-create-modal',
+      onMount(modal, close) {
+        const form = modal.querySelector('#calendarCreateForm');
+        const typeInputs = modal.querySelectorAll('input[name="calendarItemType"]');
+        const todoFields = modal.querySelector('#calendarTodoFields');
+        const titleInput = modal.querySelector('#calendarTodoTitle');
+        const errorEl = modal.querySelector('#calendarCreateError');
+        const submitButton = modal.querySelector('button[type="submit"]');
+
+        const syncType = () => {
+          const type = modal.querySelector('input[name="calendarItemType"]:checked')?.value || 'todo';
+          todoFields.hidden = type !== 'todo';
+          submitButton.textContent = type === 'todo' ? '创建待办' : '打开日志';
+          modal.querySelectorAll('.calendar-create-type').forEach((label) => {
+            label.classList.toggle('is-active', Boolean(label.querySelector('input')?.checked));
+          });
+          if (type === 'todo') titleInput.focus();
+        };
+
+        typeInputs.forEach((input) => input.addEventListener('change', syncType));
+        syncType();
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          const type = modal.querySelector('input[name="calendarItemType"]:checked')?.value || 'todo';
+          if (type === 'log') {
+            close('log');
+            return;
+          }
+          const title = String(titleInput.value || '').trim();
+          if (!title) {
+            errorEl.textContent = '请填写事项名称';
+            errorEl.hidden = false;
+            titleInput.focus();
+            return;
+          }
+          try {
+            await repo.createTodo({
+              title,
+              dueDate: date,
+              dueTime: modal.querySelector('#calendarTodoTime')?.value || '',
+              priority: modal.querySelector('#calendarTodoPriority')?.value || 'medium',
+            });
+            todos = await repo.listTodos();
+            renderCalendar();
+            renderTodoPanel();
+            close('todo');
+            showToast(`已创建 ${formatShortDate(date, false)} 待办`);
+          } catch (error) {
+            console.error('[hello] 从日历创建待办失败:', error);
+            errorEl.textContent = '创建失败，请重试';
+            errorEl.hidden = false;
+          }
+        });
+      },
+    });
+
+    if (result === 'log') refs.logContent?.focus();
   }
 
   /** 渲染历史日志列表 */
@@ -258,6 +349,11 @@ export function createLogsView(ctx) {
       return;
     }
 
+    if (action === 'new-calendar-item') {
+      await openCalendarCreateModal();
+      return;
+    }
+
     if (action === 'goto-todos') {
       ctx.navigate('todos');
       return;
@@ -334,9 +430,12 @@ export function createLogsView(ctx) {
         <aside class="logs-side">
           <section class="panel calendar-panel">
             <div class="calendar-head">
-              <button class="icon-btn icon-btn-sm" type="button" data-action="prev-month" aria-label="上个月">${ICONS.chevronLeft}</button>
-              <div class="calendar-title" id="calendarTitle"></div>
-              <button class="icon-btn icon-btn-sm" type="button" data-action="next-month" aria-label="下个月">${ICONS.chevronRight}</button>
+              <div class="calendar-nav">
+                <button class="icon-btn icon-btn-sm" type="button" data-action="prev-month" aria-label="上个月">${ICONS.chevronLeft}</button>
+                <div class="calendar-title" id="calendarTitle"></div>
+                <button class="icon-btn icon-btn-sm" type="button" data-action="next-month" aria-label="下个月">${ICONS.chevronRight}</button>
+              </div>
+              <button class="calendar-add-btn" type="button" data-action="new-calendar-item" aria-label="在选中日期创建事项">${ICONS.plus}<span>新建</span></button>
             </div>
             <div class="calendar-weekdays">
               <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>

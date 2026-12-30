@@ -179,6 +179,13 @@ body {
   font-size: 18px;
 }
 
+.calendar-add-btn {
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
 .calendar-day {
   height: 37px;
   border-radius: 9px;

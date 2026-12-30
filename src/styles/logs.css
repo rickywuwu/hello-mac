@@ -29,6 +29,38 @@
   margin-bottom: 10px;
 }
 
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.calendar-add-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 28px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent-amber);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.calendar-add-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.calendar-add-btn:hover {
+  background: var(--accent-amber-soft);
+  border-color: var(--accent-amber-soft);
+}
+
 .calendar-title {
   font-family: var(--font-serif);
   font-size: 16px;
@@ -97,15 +129,30 @@
   background: var(--paper);
 }
 
-.calendar-dot {
+.calendar-markers {
   position: absolute;
   bottom: 3px;
   left: 50%;
+  display: inline-flex;
+  gap: 2px;
   transform: translateX(-50%);
+}
+
+.calendar-dot {
+  display: block;
   width: 4px;
   height: 4px;
   border-radius: 50%;
   background: var(--accent-amber);
+}
+
+.calendar-dot-todo {
+  background: var(--accent-slate);
+}
+
+.calendar-day.is-selected .calendar-dot-todo,
+.calendar-day.is-selected .calendar-dot-log {
+  background: var(--paper);
 }
 
 .calendar-day.has-log:not(.is-selected) {
