@@ -1,0 +1,346 @@
+import AppKit
+import Foundation
+import HelloMacCore
+import SwiftUI
+
+enum AppPage: String, CaseIterable, Identifiable {
+    case logs
+    case calendar
+    case notes
+    case todos
+    case quickLinks
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .logs: return "工作日志"
+        case .calendar: return "日历"
+        case .notes: return "工作笔记"
+        case .todos: return "待办"
+        case .quickLinks: return "快捷链接"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .logs: return "text.book.closed"
+        case .calendar: return "calendar"
+        case .notes: return "note.text"
+        case .todos: return "checklist"
+        case .quickLinks: return "link"
+        }
+    }
+}
+
+/// 应用级共享状态：设置、列表缓存与跨页动作
+@MainActor
+final class AppModel: ObservableObject {
+    let database: Database
+    let repository: Repository
+
+    @Published var page: AppPage = .logs
+    @Published var themeMode: String = "system"
+    @Published var displayName: String = ""
+    @Published var quickLinkHotkey: String = "cmd+shift+k"
+    @Published var backupDirectory: String = defaultBackupDirectory()
+
+    @Published var logs: [LogRecord] = []
+    @Published var folders: [Folder] = []
+    @Published var tags: [NoteTag] = []
+    @Published var todos: [TodoItem] = []
+    @Published var todoCompletions: [String: Set<String>] = [:]
+    @Published var events: [CalendarEvent] = []
+    @Published var quickLinks: [QuickLink] = []
+    @Published var dataVersion: Int = 0
+
+    @Published var selectedLogDate: String = DateHelper.todayKey()
+    @Published var toastMessage: String?
+    @Published var fatalError: String?
+
+    /// 切换页面前用于请求当前编辑器 flush；由笔记页注册
+    var flushActiveEditor: (() async -> Bool)?
+    /// 全局快捷键更新回调
+    var hotKeyUpdater: ((String) -> Bool)?
+    /// 数据变更后通知提醒调度器重算
+    var onDataChanged: (() -> Void)?
+
+    private var toastToken = 0
+
+    init(database: Database) {
+        self.database = database
+        self.repository = Repository(database: database)
+    }
+
+    func bootstrap() async {
+        await reloadSettings()
+        await reloadAllData()
+        applyTheme()
+        notificationPermissionCheck()
+    }
+
+    private func notificationPermissionCheck() {
+        // 提醒权限在首次需要时请求；此处仅触发 UI 提示检查由设置页负责
+    }
+
+    func reloadAllData() async {
+        do {
+            async let logsTask = repository.listLogs()
+            async let foldersTask = repository.listFolders()
+            async let tagsTask = repository.listTags()
+            async let todosTask = repository.listTodos()
+            async let completionsTask = repository.allTodoCompletions()
+            async let eventsTask = repository.listEvents()
+            async let quickLinksTask = repository.listQuickLinks()
+            logs = try await logsTask
+            folders = try await foldersTask
+            tags = try await tagsTask
+            todos = try await todosTask
+            todoCompletions = try await completionsTask
+            events = try await eventsTask
+            quickLinks = try await quickLinksTask
+            dataVersion += 1
+            onDataChanged?()
+        } catch {
+            fatalError = error.localizedDescription
+        }
+    }
+
+    func reloadSettings() async {
+        do {
+            let settings = try await repository.allSettings()
+            themeMode = settings["theme"] ?? "system"
+            displayName = settings["displayName"] ?? ""
+            quickLinkHotkey = settings["quickLinkHotkey"] ?? "cmd+shift+k"
+            backupDirectory = settings["backupDirectory"] ?? defaultBackupDirectory()
+        } catch {
+            showToast("读取设置失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 主题
+
+    func applyTheme() {
+        switch themeMode {
+        case "light":
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark":
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        default:
+            NSApp.appearance = nil
+        }
+    }
+
+    func setThemeMode(_ mode: String) async {
+        themeMode = mode
+        applyTheme()
+        try? await repository.setSetting("theme", value: mode)
+    }
+
+    func cycleTheme() async {
+        let next: String
+        switch themeMode {
+        case "system": next = "light"
+        case "light": next = "dark"
+        default: next = "system"
+        }
+        await setThemeMode(next)
+    }
+
+    var effectiveIsDark: Bool {
+        if themeMode == "dark" { return true }
+        if themeMode == "light" { return false }
+        return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    // MARK: - 轻提示
+
+    func showToast(_ message: String) {
+        toastMessage = message
+        toastToken += 1
+        let token = toastToken
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            if let self, self.toastToken == token {
+                self.toastMessage = nil
+            }
+        }
+    }
+
+    // MARK: - 设置写入
+
+    func setDisplayName(_ value: String) async {
+        displayName = value
+        try? await repository.setSetting("displayName", value: value)
+    }
+
+    func setBackupDirectory(_ path: String) async {
+        backupDirectory = path
+        try? await repository.setSetting("backupDirectory", value: path)
+    }
+
+    func setQuickLinkHotkey(_ value: String) async -> Bool {
+        let previous = quickLinkHotkey
+        guard hotKeyUpdater?(value) ?? false else {
+            quickLinkHotkey = previous
+            return false
+        }
+        quickLinkHotkey = value
+        try? await repository.setSetting("quickLinkHotkey", value: value)
+        return true
+    }
+
+    // MARK: - 日志
+
+    func saveLog(date: String, content: String, expectedRevision: Int?) async throws -> LogRecord {
+        let saved = try await repository.saveLog(date: date, content: content, expectedRevision: expectedRevision)
+        if let index = logs.firstIndex(where: { $0.date == date }) {
+            if saved.content.isEmpty { logs.remove(at: index) } else { logs[index] = saved }
+        } else if !saved.content.isEmpty {
+            logs.insert(saved, at: 0)
+            logs.sort { $0.date > $1.date }
+        }
+        return saved
+    }
+
+    // MARK: - 目录与标签
+
+    func createFolder(_ name: String) async throws {
+        _ = try await repository.createFolder(name: name)
+        folders = try await repository.listFolders()
+    }
+
+    func deleteFolder(_ id: String) async throws {
+        try await repository.deleteFolder(id: id)
+        folders = try await repository.listFolders()
+    }
+
+    func createTag(_ name: String) async throws {
+        _ = try await repository.createTag(name: name)
+        tags = try await repository.listTags()
+    }
+
+    func deleteTag(_ id: String) async throws {
+        try await repository.deleteTag(id: id)
+        tags = try await repository.listTags()
+    }
+
+    // MARK: - 笔记
+
+    func createNote(title: String, folderId: String?, tagIds: [String], html: String = "<p><br></p>") async throws -> NoteDetail {
+        try await repository.createNote(title: title, folderId: folderId, tagIds: tagIds, html: html)
+    }
+
+    func saveNote(id: String, title: String, folderId: String?, tagIds: [String], html: String, expectedRevision: Int) async throws -> NoteDetail {
+        try await repository.saveNote(id: id, title: title, folderId: folderId, tagIds: tagIds, html: html, expectedRevision: expectedRevision)
+    }
+
+    func deleteNote(_ id: String) async throws {
+        try await repository.deleteNote(id: id)
+    }
+
+    func saveNoteAsset(noteId: String, data: Data, mime: String, name: String) async throws -> String {
+        try await repository.saveNoteAsset(noteId: noteId, data: data, mime: mime, name: name)
+    }
+
+    // MARK: - 待办
+
+    func saveTodo(_ todo: TodoItem) async throws -> TodoItem {
+        let saved = try await repository.saveTodo(todo)
+        todos = try await repository.listTodos()
+        todoCompletions = try await repository.allTodoCompletions()
+        onDataChanged?()
+        return saved
+    }
+
+    func deleteTodo(_ id: String) async throws {
+        try await repository.deleteTodo(id: id)
+        todos = try await repository.listTodos()
+        todoCompletions = try await repository.allTodoCompletions()
+        onDataChanged?()
+    }
+
+    func toggleTodo(todoId: String, occurrenceDate: String, completed: Bool) async throws {
+        try await repository.toggleTodoOccurrence(todoId: todoId, occurrenceDate: occurrenceDate, completed: completed)
+        todos = try await repository.listTodos()
+        todoCompletions = try await repository.allTodoCompletions()
+        onDataChanged?()
+    }
+
+    // MARK: - 日程
+
+    func saveEvent(_ event: CalendarEvent) async throws -> CalendarEvent {
+        let saved = try await repository.saveEvent(event)
+        events = try await repository.listEvents()
+        onDataChanged?()
+        return saved
+    }
+
+    func deleteEvent(_ id: String) async throws {
+        try await repository.deleteEvent(id: id)
+        events = try await repository.listEvents()
+        onDataChanged?()
+    }
+
+    // MARK: - 快捷链接
+
+    func saveQuickLink(_ link: QuickLink) async throws -> QuickLink {
+        let saved = try await repository.saveQuickLink(link)
+        quickLinks = try await repository.listQuickLinks()
+        return saved
+    }
+
+    func deleteQuickLink(_ id: String) async throws {
+        try await repository.deleteQuickLink(id: id)
+        quickLinks = try await repository.listQuickLinks()
+    }
+
+    func reorderQuickLinks(_ orderedIDs: [String]) async throws {
+        try await repository.reorderQuickLinks(orderedIDs: orderedIDs)
+        quickLinks = try await repository.listQuickLinks()
+    }
+
+    func openQuickLink(_ link: QuickLink) async throws {
+        guard TextUtilities.isValidQuickLinkURL(link.url), let url = URL(string: link.url) else {
+            throw HelloError("链接地址不合法")
+        }
+        guard NSWorkspace.shared.open(url) else {
+            throw HelloError("无法打开链接，请检查系统默认浏览器")
+        }
+        try? await repository.markQuickLinkOpened(id: link.id)
+        quickLinks = try await repository.listQuickLinks()
+    }
+
+    // MARK: - 备份导出
+
+    func exportFullBackup() async throws -> URL {
+        if let flush = flushActiveEditor {
+            _ = await flush()
+        }
+        return try await BackupService.exportSnapshot(repository: repository, to: URL(fileURLWithPath: backupDirectory, isDirectory: true))
+    }
+
+    func exportMarkdownArchive() async throws -> URL {
+        if let flush = flushActiveEditor {
+            _ = await flush()
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let root = URL(fileURLWithPath: backupDirectory, isDirectory: true)
+            .appendingPathComponent("Markdown-\(formatter.string(from: Date()))", isDirectory: true)
+        _ = try await MarkdownExporter.exportToDirectory(repository: repository, directory: root)
+        return root
+    }
+
+    func restoreBackup(from folder: URL) async throws -> BackupManifest {
+        if let flush = flushActiveEditor {
+            _ = await flush()
+        }
+        let manifest = try await BackupService.restoreBackup(repository: repository, from: folder)
+        await reloadSettings()
+        await reloadAllData()
+        applyTheme()
+        return manifest
+    }
+}

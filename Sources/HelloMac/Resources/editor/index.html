@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hello 笔记编辑器</title>
+  <link rel="stylesheet" href="./wangeditor.css">
+  <style>
+    :root {
+      --h-bg: #ffffff;
+      --h-ink: #1f2329;
+      --h-muted: #6b7280;
+      --h-border: #e5e7eb;
+      --h-soft: #f4f5f7;
+      --h-accent: #c8713a;
+      --h-selection: rgba(200, 113, 58, 0.18);
+    }
+    html[data-theme="dark"] {
+      --h-bg: #1e1e1e;
+      --h-ink: #d4d4d4;
+      --h-muted: #9ca3af;
+      --h-border: #3c3c3c;
+      --h-soft: #252526;
+      --h-accent: #d98b55;
+      --h-selection: rgba(217, 139, 85, 0.25);
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--h-bg);
+      color: var(--h-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    }
+    body { display: flex; flex-direction: column; box-sizing: border-box; }
+    #toolbar {
+      flex: 0 0 auto;
+      border-bottom: 1px solid var(--h-border);
+      background: var(--h-soft);
+      padding: 3px 6px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      white-space: nowrap;
+    }
+    #toolbar::-webkit-scrollbar { display: none; }
+    #editor-scroll {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      background: var(--h-bg);
+    }
+    #editor-container {
+      min-height: 100%;
+      box-sizing: border-box;
+      padding: 0 4px;
+    }
+    .w-e-text-container { background: var(--h-bg) !important; color: var(--h-ink) !important; }
+    .w-e-text-container [data-slate-editor] { color: var(--h-ink); font-size: 15px; line-height: 1.85; }
+    .w-e-text-container [data-slate-editor] p { line-height: 1.85; margin: 0 0 0.35em; }
+    .w-e-text-placeholder { color: var(--h-muted) !important; font-style: italic; top: 10px !important; left: 8px !important; }
+    .w-e-toolbar { background: transparent !important; border: none !important; }
+    .w-e-bar-item button { color: var(--h-ink) !important; }
+    .w-e-bar-item button:hover { background: var(--h-border) !important; }
+    .w-e-bar-item button.active { color: var(--h-accent) !important; }
+    .w-e-bar-item-menus-container, .w-e-select-list, .w-e-drop-panel, .w-e-modal {
+      background: var(--h-soft) !important;
+      color: var(--h-ink) !important;
+      border-color: var(--h-border) !important;
+    }
+    .w-e-bar-item-menus-container button, .w-e-select-list button { color: var(--h-ink) !important; }
+    .w-e-text-container img { max-width: 100%; height: auto; border-radius: 4px; }
+    .w-e-text-container table { border-collapse: collapse; width: 100%; }
+    .w-e-text-container td, .w-e-text-container th { border: 1px solid var(--h-border); padding: 6px 8px; }
+    .w-e-text-container pre { background: var(--h-soft); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+    .w-e-text-container code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+    .w-e-text-container blockquote { border-left: 3px solid var(--h-accent); margin: 8px 0; padding-left: 12px; color: var(--h-muted); }
+    .w-e-text-container ::selection, .w-e-text-container *::selection { background: var(--h-selection); }
+    .w-e-hover-bar { display: none !important; }
+    .w-e-progress-bar { background: var(--h-accent) !important; }
+  </style>
+</head>
+<body>
+  <div id="toolbar"></div>
+  <div id="editor-scroll"><div id="editor-container"></div></div>
+  <script src="./wangeditor.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const toolbarKeys = [
+        'headerSelect', 'bold', 'italic', 'underline', 'through', 'code', '|',
+        'color', 'bgColor', '|',
+        'bulletedList', 'numberedList', '|',
+        'todo', 'blockquote', 'codeBlock', 'divider', 'insertTable', 'clearStyle', '|',
+        'undo', 'redo'
+      ];
+
+      let editor = null;
+      let state = {
+        noteId: null,
+        sessionId: null,
+        seq: 0,
+        savedSeq: 0,
+        revision: 1,
+        dirty: false,
+        loading: false
+      };
+      let debounceTimer = null;
+      let periodicTimer = null;
+
+      function post(message) {
+        try {
+          window.webkit.messageHandlers.helloEditor.postMessage(message);
+        } catch (error) {
+          console.error('bridge unavailable', error);
+        }
+      }
+
+      function scheduleSnapshot() {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
+          sendSnapshotIfDirty();
+        }, 500);
+        if (!periodicTimer) {
+          periodicTimer = setInterval(() => {
+            sendSnapshotIfDirty();
+          }, 3000);
+        }
+      }
+
+      function currentSnapshot() {
+        if (!state.noteId || !state.dirty) return null;
+        return {
+          noteId: state.noteId,
+          sessionId: state.sessionId,
+          seq: state.seq,
+          revision: state.revision,
+          html: editor ? editor.getHtml() : ''
+        };
+      }
+
+      function sendSnapshotIfDirty() {
+        const snapshot = currentSnapshot();
+        if (!snapshot) return;
+        post({ type: 'snapshot', noteId: snapshot.noteId, sessionId: snapshot.sessionId, seq: snapshot.seq, revision: snapshot.revision, html: snapshot.html });
+      }
+
+      function handleChange() {
+        if (state.loading || !state.noteId) return;
+        state.dirty = true;
+        state.seq += 1;
+        post({ type: 'change', noteId: state.noteId, sessionId: state.sessionId, seq: state.seq });
+        scheduleSnapshot();
+      }
+
+      function applyTheme(theme) {
+        const mode = theme === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = mode;
+      }
+
+      // 方案 A：单段超过 2,000 字时按句末标点拆分为多个段落，避免单段超大文本布局卡顿。
+      const MAX_PARAGRAPH_LENGTH = 2000;
+      const SENTENCE_END = '。！？；.!?;';
+
+      function splitPlainText(text, maxLength) {
+        const parts = [];
+        let start = 0;
+        while (start < text.length) {
+          let end = Math.min(text.length, start + maxLength);
+          if (end < text.length) {
+            const minBoundary = start + Math.floor(maxLength * 0.5);
+            let boundary = -1;
+            for (let i = end - 1; i >= minBoundary; i -= 1) {
+              if (SENTENCE_END.includes(text[i])) {
+                boundary = i + 1;
+                break;
+              }
+            }
+            if (boundary > start) end = boundary;
+          }
+          parts.push(text.slice(start, end));
+          start = end;
+        }
+        return parts;
+      }
+
+      function escapeHTML(text) {
+        return text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function normalizeLongParagraphs(html) {
+        try {
+          const source = String(html || '');
+          const parser = new DOMParser();
+          const doc = parser.parseFromString('<div id="hello-normalize-root">' + source + '</div>', 'text/html');
+          const root = doc.getElementById('hello-normalize-root');
+          if (!root) return source;
+          const paragraphs = Array.from(root.querySelectorAll('p'));
+          let changed = false;
+          for (const p of paragraphs) {
+            if (p.children.length > 0) continue;
+            const text = p.textContent || '';
+            if (text.length <= MAX_PARAGRAPH_LENGTH) continue;
+            const parts = splitPlainText(text, MAX_PARAGRAPH_LENGTH);
+            if (parts.length <= 1) continue;
+            const fragment = doc.createDocumentFragment();
+            for (const part of parts) {
+              const next = doc.createElement('p');
+              next.textContent = part;
+              fragment.appendChild(next);
+            }
+            p.parentNode.replaceChild(fragment, p);
+            changed = true;
+          }
+          if (!changed) return source;
+          return root.innerHTML;
+        } catch (error) {
+          console.error('normalize long paragraphs failed', error);
+          return String(html || '');
+        }
+      }
+
+      function readFileAsDataURL(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('读取图片失败'));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function postImageFile(file) {
+        if (!file || !file.type.startsWith('image/') || !state.noteId) return;
+        try {
+          const dataUrl = await readFileAsDataURL(file);
+          const comma = dataUrl.indexOf(',');
+          if (comma < 0) return;
+          post({
+            type: 'pasteImage',
+            noteId: state.noteId,
+            sessionId: state.sessionId,
+            mime: file.type || 'image/png',
+            name: file.name || 'image',
+            base64: dataUrl.slice(comma + 1)
+          });
+        } catch (error) {
+          console.error(error);
+        }
+      }
+
+      function create() {
+        const { createEditor, createToolbar } = window.wangEditor;
+        editor = createEditor({
+          selector: '#editor-container',
+          html: '<p><br></p>',
+          config: {
+            placeholder: '开始记录你的想法…',
+            hoverbarKeys: { text: { menuKeys: [] } },
+            onChange: () => handleChange()
+          },
+          mode: 'default'
+        });
+        createToolbar({
+          editor,
+          selector: '#toolbar',
+          config: { toolbarKeys },
+          mode: 'default'
+        });
+
+        document.addEventListener('paste', (event) => {
+          const items = Array.from(event.clipboardData?.items || []);
+          const imageItem = items.find((item) => item.type.startsWith('image/'));
+          if (imageItem) {
+            const file = imageItem.getAsFile();
+            if (file) {
+              event.preventDefault();
+              postImageFile(file);
+            }
+            return;
+          }
+          const text = event.clipboardData?.getData('text/plain') || '';
+          if (text.length > MAX_PARAGRAPH_LENGTH && !text.includes('\n')) {
+            event.preventDefault();
+            const parts = splitPlainText(text, MAX_PARAGRAPH_LENGTH);
+            const html = parts.map((part) => '<p>' + escapeHTML(part) + '</p>').join('');
+            editor.dangerouslyInsertHtml(html);
+          }
+        });
+
+        document.addEventListener('dragover', (event) => {
+          if (Array.from(event.dataTransfer?.items || []).some((item) => item.type.startsWith('image/'))) {
+            event.preventDefault();
+          }
+        });
+        document.addEventListener('drop', (event) => {
+          const files = Array.from(event.dataTransfer?.files || []);
+          const image = files.find((file) => file.type.startsWith('image/'));
+          if (image) {
+            event.preventDefault();
+            postImageFile(image);
+          }
+        });
+
+        window.HelloEditor = {
+          load(payload) {
+            state.loading = true;
+            if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+            state.noteId = payload.noteId || null;
+            state.sessionId = payload.sessionId || null;
+            state.seq = 0;
+            state.savedSeq = 0;
+            state.revision = payload.revision || 1;
+            state.dirty = false;
+            inLoad = true;
+            const rawHtml = payload.html || '<p><br></p>';
+            const normalizedHtml = normalizeLongParagraphs(rawHtml);
+            editor.setHtml(normalizedHtml);
+            applyTheme(payload.theme);
+            setTimeout(() => {
+              inLoad = false;
+              state.loading = false;
+            }, 0);
+            if (normalizedHtml !== rawHtml) {
+              // 自动分段后立即进入保存队列，使数据库持久化规范化后的结构
+              state.seq = 1;
+              state.dirty = true;
+              scheduleSnapshot();
+            }
+            // 延迟后发送 loaded，避免 setHtml 触发 change
+            setTimeout(() => {
+              post({ type: 'loaded', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision });
+            }, 30);
+          },
+          flush() {
+            if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+            return currentSnapshot();
+          },
+          ack(payload) {
+            if (!payload || payload.noteId !== state.noteId || payload.sessionId !== state.sessionId) return;
+            if (payload.ok) {
+              state.revision = payload.revision || state.revision;
+              state.savedSeq = Math.max(state.savedSeq, payload.seq || 0);
+              if (state.seq <= state.savedSeq) state.dirty = false;
+            }
+          },
+          insertImage(assetId, alt) {
+            if (!assetId) return false;
+            editor.focus();
+            editor.insertNode({
+              type: 'image',
+              src: 'hello-asset://' + assetId,
+              alt: alt || 'image',
+              href: '',
+              style: {},
+              children: [{ text: '' }]
+            });
+            return true;
+          },
+          setTheme(theme) {
+            applyTheme(theme);
+          },
+          getCurrentNoteId() {
+            return state.noteId;
+          },
+          isDirty() {
+            return state.dirty;
+          },
+          getPlainText() {
+            return editor ? editor.getText() : '';
+          }
+        };
+
+        post({ type: 'ready' });
+      }
+
+      let inLoad = false;
+      create();
+      // 兼容 setHtml 同步触发 onChange 的场景：加载期间强制不标脏
+      const originalSetHtml = editor.setHtml.bind(editor);
+      editor.setHtml = function (html) {
+        inLoad = true;
+        state.loading = true;
+        try {
+          originalSetHtml(html);
+        } finally {
+          setTimeout(() => {
+            inLoad = false;
+            state.loading = false;
+          }, 0);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

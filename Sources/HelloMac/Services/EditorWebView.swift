@@ -1,0 +1,281 @@
+import AppKit
+import HelloMacCore
+import SwiftUI
+import WebKit
+
+struct EditorSaveResult {
+    let ok: Bool
+    let revision: Int?
+    let error: String?
+    let isConflict: Bool
+}
+
+final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
+    private let repository: Repository
+
+    init(repository: Repository) {
+        self.repository = repository
+    }
+
+    func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
+        guard let url = urlSchemeTask.request.url else {
+            urlSchemeTask.didFailWithError(HelloError("图片地址为空"))
+            return
+        }
+        let raw = url.absoluteString.replacingOccurrences(of: "hello-asset://", with: "")
+        let id = raw.components(separatedBy: "/").first ?? url.host ?? ""
+        Task { [repository] in
+            do {
+                guard let asset = try await repository.asset(id: id) else {
+                    throw HelloError("图片不存在")
+                }
+                let response = URLResponse(url: url, mimeType: asset.mime, expectedContentLength: asset.data.count, textEncodingName: nil)
+                DispatchQueue.main.async {
+                    urlSchemeTask.didReceive(response)
+                    urlSchemeTask.didReceive(asset.data)
+                    urlSchemeTask.didFinish()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    urlSchemeTask.didFailWithError(error)
+                }
+            }
+        }
+    }
+
+    func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
+}
+
+@MainActor
+final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
+    let webView: WKWebView
+    private let repository: Repository
+    private(set) var currentNoteId: String?
+    private(set) var currentSessionId = UUID().uuidString
+    private var revision = 1
+    private var ready = false
+    private var pendingLoad: [String: Any]?
+    private var pendingTheme = "light"
+    private var isFlushing = false
+
+    var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
+    var onLoaded: ((String) -> Void)?
+    var onBridgeError: ((String) -> Void)?
+
+    init(repository: Repository) {
+        self.repository = repository
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.setURLSchemeHandler(AssetSchemeHandler(repository: repository), forURLScheme: "hello-asset")
+        let controller = WKUserContentController()
+        config.userContentController = controller
+        webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        controller.add(self, name: "helloEditor")
+        webView.navigationDelegate = self
+        loadEditorPage()
+    }
+
+    private func loadEditorPage() {
+        let sourceResources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Resources/editor/index.html")
+        let candidates: [URL?] = [
+            Bundle.main.resourceURL?.appendingPathComponent("editor/index.html"),
+            sourceResources,
+        ]
+        guard let url = candidates.compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            onBridgeError?("找不到编辑器资源 index.html")
+            return
+        }
+        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        onBridgeError?("编辑器加载失败：\(error.localizedDescription)")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        onBridgeError?("编辑器加载失败：\(error.localizedDescription)")
+    }
+
+    private func markReadyIfNeeded() {
+        guard !ready else { return }
+        ready = true
+        if let pending = pendingLoad {
+            pendingLoad = nil
+            applyLoad(pending)
+        }
+    }
+
+    func load(note: NoteDetail, theme: String) {
+        currentNoteId = note.summary.id
+        currentSessionId = UUID().uuidString
+        revision = note.summary.revision
+        pendingTheme = theme
+        let payload: [String: Any] = [
+            "noteId": note.summary.id,
+            "sessionId": currentSessionId,
+            "revision": note.summary.revision,
+            "html": note.html,
+            "theme": theme,
+        ]
+        if ready {
+            applyLoad(payload)
+        } else {
+            pendingLoad = payload
+        }
+    }
+
+    func unload() {
+        currentNoteId = nil
+        currentSessionId = UUID().uuidString
+        pendingLoad = nil
+    }
+
+    private func applyLoad(_ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.load(\(json));") { [weak self] _, error in
+            if let error {
+                self?.onBridgeError?("加载笔记内容失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func setTheme(_ theme: String) {
+        pendingTheme = theme
+        guard ready else { return }
+        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.setTheme(\(jsonString(theme)));", completionHandler: nil)
+    }
+
+    private func jsonString(_ value: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]), let array = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return String(array.dropFirst().dropLast())
+    }
+
+    func insertImage(data: Data, mime: String, name: String) async throws {
+        guard let noteId = currentNoteId else { throw HelloError("当前没有打开笔记") }
+        let assetId = try await repository.saveNoteAsset(noteId: noteId, data: data, mime: mime, name: name)
+        let args = "\(jsonString(assetId)), \(jsonString(name))"
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.insertImage(\(args));") { _, _ in
+                continuation.resume()
+            }
+        }
+    }
+
+    func snapshotHTML() async -> String? {
+        guard ready, currentNoteId != nil else { return nil }
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
+            webView.callAsyncJavaScript("return window.HelloEditor ? window.HelloEditor.flush() : null;", arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value): continuation.resume(returning: value)
+                case .failure: continuation.resume(returning: nil)
+                }
+            }
+        }
+        return (result as? [String: Any])?["html"] as? String
+    }
+
+    func flush() async -> Bool {
+        guard ready, let noteId = currentNoteId, !isFlushing else { return true }
+        isFlushing = true
+        defer { isFlushing = false }
+        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
+            webView.callAsyncJavaScript("return window.HelloEditor ? window.HelloEditor.flush() : null;", arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value): continuation.resume(returning: value)
+                case .failure: continuation.resume(returning: nil)
+                }
+            }
+        }
+        guard let snapshot = result as? [String: Any] else { return true }
+        let html = snapshot["html"] as? String ?? ""
+        let seq = (snapshot["seq"] as? NSNumber)?.intValue ?? 0
+        let snapshotNoteId = snapshot["noteId"] as? String ?? noteId
+        let snapshotSession = snapshot["sessionId"] as? String ?? currentSessionId
+        guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId else { return true }
+        let outcome = await saveSnapshot(noteId: snapshotNoteId, sessionId: snapshotSession, seq: seq, html: html)
+        return outcome.ok
+    }
+
+    private func saveSnapshot(noteId: String, sessionId: String, seq: Int, html: String) async -> EditorSaveResult {
+        guard noteId == currentNoteId, sessionId == currentSessionId else {
+            return EditorSaveResult(ok: true, revision: revision, error: nil, isConflict: false)
+        }
+        guard let saveHandler else {
+            return EditorSaveResult(ok: false, revision: nil, error: "保存服务未就绪", isConflict: false)
+        }
+        let result = await saveHandler(noteId, html, revision, seq, sessionId)
+        if result.ok, let newRevision = result.revision {
+            revision = newRevision
+        }
+        sendAck(noteId: noteId, sessionId: sessionId, seq: seq, result: result)
+        return result
+    }
+
+    private func sendAck(noteId: String, sessionId: String, seq: Int, result: EditorSaveResult) {
+        let payload: [String: Any] = [
+            "ok": result.ok,
+            "revision": result.revision ?? revision,
+            "seq": seq,
+            "noteId": noteId,
+            "sessionId": sessionId,
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.ack(\(json));", completionHandler: nil)
+    }
+
+    func saveImageData(noteId: String, sessionId: String, mime: String, name: String, base64: String) async {
+        guard noteId == currentNoteId, sessionId == currentSessionId, let data = Data(base64Encoded: base64) else { return }
+        do {
+            let assetId = try await repository.saveNoteAsset(noteId: noteId, data: data, mime: mime, name: name)
+            let args = "\(jsonString(assetId)), \(jsonString(name))"
+            _ = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.insertImage(\(args));") { value, _ in
+                    continuation.resume(returning: (value as? Bool) ?? false)
+                }
+            }
+            _ = await flush()
+        } catch {
+            onBridgeError?("图片保存失败：\(error.localizedDescription)")
+        }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "helloEditor", let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
+        switch type {
+        case "ready":
+            markReadyIfNeeded()
+        case "loaded":
+            let noteId = body["noteId"] as? String ?? ""
+            if noteId == currentNoteId { onLoaded?(noteId) }
+        case "snapshot":
+            guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String, let html = body["html"] as? String else { return }
+            let seq = (body["seq"] as? NSNumber)?.intValue ?? 0
+            guard noteId == currentNoteId, sessionId == currentSessionId else { return }
+            Task { [weak self] in
+                _ = await self?.saveSnapshot(noteId: noteId, sessionId: sessionId, seq: seq, html: html)
+            }
+        case "pasteImage":
+            guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String,
+                  let mime = body["mime"] as? String, let name = body["name"] as? String, let base64 = body["base64"] as? String else { return }
+            Task { [weak self] in
+                await self?.saveImageData(noteId: noteId, sessionId: sessionId, mime: mime, name: name, base64: base64)
+            }
+        default:
+            break
+        }
+    }
+}
+
+struct EditorWebView: NSViewRepresentable {
+    @ObservedObject var controller: EditorController
+
+    func makeNSView(context: Context) -> WKWebView {
+        controller.webView
+    }
+
+    func updateNSView(_ nsView: WKWebView, context: Context) {}
+}

@@ -1,0 +1,197 @@
+import XCTest
+@testable import HelloMacCore
+
+final class HelloMacTests: XCTestCase {
+    private func makeRepository() throws -> (Repository, URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hello-mac-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let dbURL = root.appendingPathComponent("Hello.sqlite3")
+        let database = try Database(url: dbURL)
+        return (Repository(database: database), root)
+    }
+
+    func testUtilitiesAndHTMLMarkdown() {
+        XCTAssertEqual(DateHelper.addDays(1, to: "2026-12-31"), "2027-01-01")
+        XCTAssertEqual(DateHelper.daysBetween("2026-12-28", "2027-01-02"), 5)
+        let cells = DateHelper.monthCells(year: 2026, month: 12)
+        XCTAssertEqual(cells.count, 42)
+        XCTAssertEqual(cells.first?.key, "2026-11-30")
+        XCTAssertEqual(TextUtilities.stripHTML("<p>你好<br>世界</p><p><strong>粗体</strong></p>"), "你好\n世界\n粗体")
+        XCTAssertEqual(TextUtilities.extractAssetIDs(from: "<p><img src=\"hello-asset://a1\"><img src=\"hello-asset://a2\"></p>"), ["a1", "a2"])
+        XCTAssertTrue(TextUtilities.isValidQuickLinkURL("https://github.com/rickywuwu/hello"))
+        XCTAssertFalse(TextUtilities.isValidQuickLinkURL("javascript:alert(1)"))
+        XCTAssertFalse(TextUtilities.isValidQuickLinkURL("file:///tmp/a"))
+        XCTAssertFalse(TextUtilities.isValidQuickLinkURL("https://user:pass@example.com"))
+        let markdown = MarkdownExporter.htmlToMarkdown("<h2>标题</h2><p><strong>加粗</strong>与<a href=\"https://example.com\">链接</a></p><ul><li>条目</li></ul>")
+        XCTAssertTrue(markdown.contains("## 标题"))
+        XCTAssertTrue(markdown.contains("**加粗**"))
+        XCTAssertTrue(markdown.contains("[链接](https://example.com)"))
+        XCTAssertTrue(markdown.contains("- 条目"))
+    }
+
+    func testRecurrenceRules() {
+        XCTAssertEqual(RecurrenceEngine.occurrenceDates(anchor: "2026-12-28", rule: .none, until: nil, range: "2026-12-01"..."2026-12-31"), ["2026-12-28"])
+        XCTAssertEqual(RecurrenceEngine.occurrenceDates(anchor: "2026-12-28", rule: .daily, until: nil, range: "2026-12-28"..."2026-12-31"), ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"])
+        let weekdays = RecurrenceEngine.occurrenceDates(anchor: "2026-12-28", rule: .weekdays, until: nil, range: "2026-12-28"..."2027-01-03")
+        XCTAssertEqual(weekdays, ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01"])
+        let monthly = RecurrenceEngine.occurrenceDates(anchor: "2026-01-31", rule: .monthly, until: "2026-04-30", range: "2026-01-01"..."2026-06-30")
+        XCTAssertEqual(monthly, ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"])
+        let weekly = RecurrenceEngine.occurrenceDates(anchor: "2026-12-28", rule: .weekly, until: nil, range: "2026-12-28"..."2027-01-11")
+        XCTAssertEqual(weekly, ["2026-12-28", "2027-01-04", "2027-01-11"])
+    }
+
+    func testRecurringTodoCompletionPerOccurrence() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let todo = try await repo.saveTodo(TodoItem(title: "每日复盘", dueDate: "2026-12-28", repeatRule: .daily))
+        try await repo.toggleTodoOccurrence(todoId: todo.id, occurrenceDate: "2026-12-28", completed: true)
+        let completions = try await repo.allTodoCompletions()
+        XCTAssertTrue(completions[todo.id]?.contains("2026-12-28") == true)
+        let occurrences = try await repo.calendarOccurrences(from: "2026-12-28", to: "2026-12-29")
+        XCTAssertEqual(occurrences.count, 2)
+        XCTAssertTrue(occurrences[0].completed)
+        XCTAssertFalse(occurrences[1].completed)
+        try await repo.toggleTodoOccurrence(todoId: todo.id, occurrenceDate: "2026-12-28", completed: false)
+        let after = try await repo.allTodoCompletions()
+        XCTAssertTrue(after[todo.id]?.isEmpty ?? true)
+    }
+
+    func testEventValidationAndCrossDayExpansion() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var event = CalendarEvent(title: "出差", startDate: "2026-12-29", endDate: "2026-12-31", allDay: true)
+        event = try await repo.saveEvent(event)
+        let occurrences = try await repo.calendarOccurrences(from: "2026-12-28", to: "2027-01-02")
+        XCTAssertEqual(occurrences.count, 1)
+        XCTAssertEqual(occurrences[0].startDate, "2026-12-29")
+        XCTAssertEqual(occurrences[0].endDate, "2026-12-31")
+        let invalid = CalendarEvent(title: "会议", startDate: "2026-12-29", startMinutes: 600, endDate: "2026-12-29", endMinutes: 600, allDay: false)
+        do {
+            _ = try await repo.saveEvent(invalid)
+            XCTFail("结束时间应晚于开始时间")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("晚于"))
+        }
+        var valid = invalid
+        valid.allDay = true
+        let saved = try await repo.saveEvent(valid)
+        XCTAssertEqual(saved.allDay, true)
+    }
+
+    func testLogsAndRevisionConflict() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let saved = try await repo.saveLog(date: "2026-12-30", content: "第一版", expectedRevision: nil)
+        XCTAssertEqual(saved.revision, 1)
+        let updated = try await repo.saveLog(date: "2026-12-30", content: "第二版", expectedRevision: 1)
+        XCTAssertEqual(updated.revision, 2)
+        do {
+            _ = try await repo.saveLog(date: "2026-12-30", content: "冲突覆盖", expectedRevision: 1)
+            XCTFail("应检测到 revision 冲突")
+        } catch let conflict as SaveConflictError {
+            XCTAssertEqual(conflict.currentRevision, 2)
+        }
+        let cleared = try await repo.saveLog(date: "2026-12-30", content: "  ", expectedRevision: nil)
+        XCTAssertEqual(cleared.revision, 0)
+        let log = try await repo.log(date: "2026-12-30")
+        XCTAssertNil(log)
+    }
+
+    func testNotesPagingSearchFoldersTagsAssetsAndConflict() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try await repo.createFolder(name: "工作")
+        let tag = try await repo.createTag(name: "方案")
+        do {
+            _ = try await repo.createFolder(name: "工作")
+            XCTFail("应拒绝重名目录")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("同名"))
+        }
+        let note = try await repo.createNote(title: "架构设计", folderId: folder.id, tagIds: [tag.id], html: "<p>状态机与流程设计</p>")
+        let other = try await repo.createNote(title: "杂记", folderId: nil, tagIds: [], html: "<p>其他内容</p>")
+        var count = try await repo.countNotes(query: "", filter: .all)
+        XCTAssertEqual(count, 2)
+        count = try await repo.countNotes(query: "状态机", filter: .all)
+        XCTAssertEqual(count, 1)
+        count = try await repo.countNotes(query: "", filter: .folder(folder.id))
+        XCTAssertEqual(count, 1)
+        count = try await repo.countNotes(query: "", filter: .uncategorized)
+        XCTAssertEqual(count, 1)
+        count = try await repo.countNotes(query: "", filter: .all, tagId: tag.id)
+        XCTAssertEqual(count, 1)
+        let page1 = try await repo.listNotes(limit: 1, offset: 0)
+        let page2 = try await repo.listNotes(limit: 1, offset: 1)
+        XCTAssertEqual(page1.count + page2.count, 2)
+        XCTAssertNotEqual(page1[0].id, page2[0].id)
+        let searched = try await repo.listNotes(query: "方案")
+        XCTAssertTrue(searched.contains { $0.id == note.summary.id })
+
+        let saved = try await repo.saveNote(id: note.summary.id, title: "架构设计 v2", folderId: folder.id, tagIds: [tag.id], html: "<p>更新后的正文</p>", expectedRevision: 1)
+        XCTAssertEqual(saved.summary.revision, 2)
+        do {
+            _ = try await repo.saveNote(id: note.summary.id, title: "冲突", folderId: nil, tagIds: [], html: "<p>x</p>", expectedRevision: 1)
+            XCTFail("应拒绝旧 revision")
+        } catch let conflict as SaveConflictError {
+            XCTAssertEqual(conflict.currentRevision, 2)
+        }
+
+        let assetID = try await repo.saveNoteAsset(noteId: note.summary.id, data: Data([0x89, 0x50, 0x4E, 0x47]), mime: "image/png", name: "pic.png")
+        let asset = try await repo.asset(id: assetID)
+        XCTAssertEqual(asset?.mime, "image/png")
+        XCTAssertEqual(asset?.data.count, 4)
+        try await repo.pruneUnreferencedAssets(noteId: note.summary.id, keepIDs: [])
+        let removed = try await repo.asset(id: assetID)
+        XCTAssertNil(removed)
+
+        try await repo.deleteFolder(id: folder.id)
+        let afterFolder = try await repo.getNote(id: note.summary.id)
+        XCTAssertNil(afterFolder?.summary.folderId)
+        try await repo.deleteTag(id: tag.id)
+        let afterTag = try await repo.getNote(id: note.summary.id)
+        XCTAssertTrue(afterTag?.summary.tags.isEmpty ?? false)
+        try await repo.deleteNote(id: other.summary.id)
+        let finalCount = try await repo.countNotes(query: "", filter: .all)
+        XCTAssertEqual(finalCount, 1)
+    }
+
+    func testQuickLinksAndBackupRestore() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try await repo.createFolder(name: "资料")
+        let link = try await repo.saveQuickLink(QuickLink(name: "GitHub", url: "https://github.com/rickywuwu/hello", group: "开发"))
+        XCTAssertEqual(link.name, "GitHub")
+        do {
+            _ = try await repo.saveQuickLink(QuickLink(name: "坏链接", url: "javascript:alert(1)"))
+            XCTFail("应拒绝非法链接")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("合法"))
+        }
+        _ = try await repo.createNote(title: "备份笔记", folderId: nil, tagIds: [], html: "<p>备份内容</p>")
+        _ = try await repo.saveTodo(TodoItem(title: "备份待办", dueDate: "2026-12-30"))
+        _ = try await repo.saveEvent(CalendarEvent(title: "备份日程", startDate: "2026-12-30", endDate: "2026-12-30", allDay: true))
+
+        let exported = try await BackupService.exportSnapshot(repository: repo, to: root.appendingPathComponent("exports"))
+        let validated = try BackupService.validateBackupFolder(exported)
+        XCTAssertEqual(validated.manifest.notes, 1)
+        XCTAssertEqual(validated.manifest.todos, 1)
+        XCTAssertEqual(validated.manifest.events, 1)
+        XCTAssertEqual(validated.manifest.quickLinks, 1)
+
+        let notesBefore = try await repo.listNotes()
+        try await repo.deleteNote(id: notesBefore[0].id)
+        try await repo.deleteQuickLink(id: link.id)
+        _ = try await BackupService.restoreBackup(repository: repo, from: exported)
+        let notesAfter = try await repo.listNotes()
+        let linksAfter = try await repo.listQuickLinks()
+        let todosAfter = try await repo.listTodos()
+        XCTAssertEqual(notesAfter.count, 1)
+        XCTAssertEqual(linksAfter.count, 1)
+        XCTAssertEqual(todosAfter.count, 1)
+
+        let markdownDir = root.appendingPathComponent("markdown")
+        let count = try await MarkdownExporter.exportToDirectory(repository: repo, directory: markdownDir)
+        XCTAssertGreaterThan(count, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: markdownDir.appendingPathComponent("notes/未分类").path))
+    }
+}

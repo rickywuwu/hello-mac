@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>wangEditor 5 · WKWebView 性能 Spike</title>
+  <link rel="stylesheet" href="./vendor/style.css">
+  <style>
+    html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #1f2329; background: #f4f5f7; }
+    body { padding: 14px; box-sizing: border-box; }
+    .layout { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 28px); }
+    .bar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #555; }
+    .bar button { border: 1px solid #d0d5dd; background: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+    .bar button:hover { color: #1f2329; border-color: #999; }
+    .editor-shell { flex: 1; min-height: 220px; overflow: hidden; display: flex; flex-direction: column; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; }
+    #editor-container { flex: 1; min-height: 0; overflow-y: auto; }
+    #editor-container .w-e-text-container { min-height: 200px; }
+    #report { margin: 0; flex: 0 0 280px; overflow: auto; padding: 10px; box-sizing: border-box; border: 1px solid #d0d5dd; border-radius: 8px; background: #fff; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+    .status { font-size: 12px; color: #666; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="bar">
+      <strong>wangEditor 5 · WKWebView 性能 Spike</strong>
+      <button id="runBtn" type="button">重新运行测试</button>
+      <span class="status" id="status">准备中…</span>
+    </div>
+    <div class="editor-shell"><div id="editor-container"></div></div>
+    <pre id="report">尚未运行</pre>
+  </div>
+
+  <script src="./vendor/index.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const $ = (selector) => document.querySelector(selector);
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const nextPaint = () => new Promise((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+      });
+
+      const BASE_TEXT = '春江潮水连海平海上明月共潮生滟滟随波千万里何处春江无月明江流宛转绕芳甸月照花林皆似霰空里流霜不觉飞汀上白沙看不见';
+      const TYPE_SEQUENCE = '春夏秋冬日月山川风花雪夜星海云雨';
+
+      const SCENARIOS = {
+        small: { paragraphs: 1, charsPerParagraph: 200 },
+        multi50k: { paragraphs: 200, charsPerParagraph: 250 },
+        single50k: { paragraphs: 1, charsPerParagraph: 50000 },
+      };
+
+      let editor = null;
+      let lastOnChangeCount = 0;
+
+      function buildParagraph(chars, offset) {
+        const rotated = BASE_TEXT.slice(offset % BASE_TEXT.length) + BASE_TEXT;
+        return rotated.repeat(Math.ceil(chars / rotated.length)).slice(0, chars);
+      }
+
+      function buildHtml(paragraphs, charsPerParagraph) {
+        const parts = [];
+        for (let i = 0; i < paragraphs; i += 1) {
+          parts.push('<p>' + buildParagraph(charsPerParagraph, i) + '</p>');
+        }
+        return parts.join('');
+      }
+
+      function stats(values) {
+        if (!values.length) return { count: 0 };
+        const sorted = [...values].sort((a, b) => a - b);
+        const percentile = (p) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
+        const sum = sorted.reduce((acc, value) => acc + value, 0);
+        return {
+          count: sorted.length,
+          meanMs: +(sum / sorted.length).toFixed(2),
+          p50Ms: +percentile(0.5).toFixed(2),
+          p95Ms: +percentile(0.95).toFixed(2),
+          maxMs: +sorted[sorted.length - 1].toFixed(2),
+        };
+      }
+
+      function getEditable() {
+        return document.querySelector('#editor-container [data-slate-editor]');
+      }
+
+      function placeCursorInMiddle() {
+        const editable = getEditable();
+        if (!editable) throw new Error('找不到 wangEditor 可编辑节点');
+        editable.focus();
+        const walker = document.createTreeWalker(editable, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        let total = 0;
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          const length = (node.nodeValue || '').length;
+          if (length > 0) {
+            nodes.push({ node, length });
+            total += length;
+          }
+        }
+        if (!nodes.length) throw new Error('编辑器没有文本节点');
+        let remaining = Math.floor(total / 2);
+        let target = nodes[nodes.length - 1];
+        for (const item of nodes) {
+          if (remaining <= item.length) {
+            target = item;
+            break;
+          }
+          remaining -= item.length;
+        }
+        const range = document.createRange();
+        range.setStart(target.node, Math.max(0, Math.min(remaining, target.length)));
+        range.collapse(true);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return { total, offset: Math.max(0, Math.min(remaining, target.length)) };
+      }
+
+      async function loadScenario(name) {
+        const scenario = SCENARIOS[name];
+        const html = buildHtml(scenario.paragraphs, scenario.charsPerParagraph);
+        const htmlBytes = new Blob([html]).size;
+        const start = performance.now();
+        editor.setHtml(html);
+        await nextPaint();
+        await sleep(120);
+        const elapsedMs = performance.now() - start;
+        const state = {
+          paragraphs: scenario.paragraphs,
+          requestedChars: scenario.paragraphs * scenario.charsPerParagraph,
+          textLength: editor.getText().length,
+          htmlBytes,
+          setHtmlMs: +elapsedMs.toFixed(2),
+        };
+        return state;
+      }
+
+      async function measureTyping(count) {
+        placeCursorInMiddle();
+        await sleep(200);
+        const beforeLength = editor.getText().length;
+        const onChangeBefore = lastOnChangeCount;
+        const totals = [];
+        const syncs = [];
+        for (let i = 0; i < count; i += 1) {
+          const char = TYPE_SEQUENCE[i % TYPE_SEQUENCE.length];
+          const start = performance.now();
+          const ok = document.execCommand('insertText', false, char);
+          if (!ok) throw new Error('execCommand insertText 返回 false');
+          const syncMs = performance.now() - start;
+          syncs.push(syncMs);
+          await nextPaint();
+          totals.push(performance.now() - start);
+        }
+        await sleep(80);
+        const inserted = editor.getText().length - beforeLength;
+        const result = {
+          characters: count,
+          expectedInserted: count,
+          inserted,
+          onChangeCount: lastOnChangeCount - onChangeBefore,
+          nextPaint: stats(totals),
+          synchronousExec: stats(syncs),
+        };
+        return result;
+      }
+
+      function measureGetText(iterations) {
+        const samples = [];
+        let bytes = 0;
+        for (let i = 0; i < iterations; i += 1) {
+          const start = performance.now();
+          const text = editor.getText();
+          samples.push(performance.now() - start);
+          bytes = new Blob([text]).size;
+        }
+        return { bytes, stats: stats(samples) };
+      }
+
+      function measureFind(iterations) {
+        const text = editor.getText();
+        const needle = '明月';
+        const samples = [];
+        let matches = 0;
+        for (let i = 0; i < iterations; i += 1) {
+          const start = performance.now();
+          let cursor = 0;
+          matches = 0;
+          while ((cursor = text.indexOf(needle, cursor)) !== -1) {
+            matches += 1;
+            cursor += needle.length;
+          }
+          samples.push(performance.now() - start);
+        }
+        return { needle, matches, stats: stats(samples) };
+      }
+
+      function measureSnapshot(iterations) {
+        const samples = [];
+        let bytes = 0;
+        for (let i = 0; i < iterations; i += 1) {
+          const start = performance.now();
+          const html = editor.getHtml();
+          samples.push(performance.now() - start);
+          bytes = new Blob([html]).size;
+        }
+        return { htmlBytes: bytes, stats: stats(samples) };
+      }
+
+      async function runScenario(name, typingCount) {
+        const load = await loadScenario(name);
+        const typing = await measureTyping(typingCount);
+        const getText = measureGetText(10);
+        const find = measureFind(10);
+        const snapshot = measureSnapshot(10);
+        return { load, typing, getText, find, snapshot };
+      }
+
+      async function runAll() {
+        if (!editor) throw new Error('编辑器尚未初始化');
+        $('#status').textContent = '测试运行中…';
+        $('#runBtn').disabled = true;
+        const report = {
+          spike: 'hello-mac-wangeditor-wkwebview-perf',
+          startedAt: new Date().toISOString(),
+          userAgent: navigator.userAgent,
+          warmup: await loadScenario('small'),
+          scenarios: {},
+        };
+        try {
+          report.scenarios.small = await runScenario('small', 50);
+          report.scenarios.multi50k = await runScenario('multi50k', 30);
+          report.scenarios.single50k = await runScenario('single50k', 20);
+          $('#report').textContent = JSON.stringify(report, null, 2);
+          $('#status').textContent = '测试完成';
+          window.__spikeReport = report;
+          return report;
+        } finally {
+          $('#runBtn').disabled = false;
+        }
+      }
+
+      function init() {
+        const { createEditor } = window.wangEditor;
+        editor = createEditor({
+          selector: '#editor-container',
+          html: '<p><br></p>',
+          config: {
+            placeholder: 'wangEditor 5 性能测试区…',
+            onChange: () => {
+              lastOnChangeCount += 1;
+            },
+          },
+          mode: 'default',
+        });
+        $('#runBtn').addEventListener('click', () => {
+          runAll().catch((error) => {
+            $('#status').textContent = '失败：' + error.message;
+            console.error(error);
+          });
+        });
+        window.EditorSpike = {
+          isReady: () => Boolean(editor),
+          runAll,
+          getCurrentHtml: () => editor.getHtml(),
+          getCurrentTextLength: () => editor.getText().length,
+        };
+        $('#status').textContent = '就绪';
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
