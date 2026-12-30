@@ -7,8 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-VERSION="0.1.0"
 APP_NAME="Hello"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Packaging/Info.plist")"
 APP_DIR="$ROOT/build/$APP_NAME.app"
 APP_ZIP="$ROOT/build/$APP_NAME-app.zip"
 DMG_STAGING="$ROOT/build/dmg-staging"

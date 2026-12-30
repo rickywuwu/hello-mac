@@ -78,13 +78,25 @@ struct MainView: View {
 
     private var topBar: some View {
         HStack(spacing: 16) {
-            HStack(spacing: 4) {
-                Text("Hello")
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
-                    .foregroundStyle(helloText)
-                Circle().fill(helloAccent).frame(width: 5, height: 5).offset(y: 4)
+            ZStack(alignment: .bottomTrailing) {
+                HStack(spacing: 4) {
+                    Text("Hello")
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .foregroundStyle(helloText)
+                    Circle().fill(helloAccent).frame(width: 5, height: 5).offset(y: 4)
+                }
+                Text(AppInfo.versionLabel)
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .foregroundStyle(helloAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(helloAccentSoft, in: Capsule())
+                    .overlay(Capsule().stroke(helloAccent.opacity(0.25), lineWidth: 0.5))
+                    .offset(x: 14, y: 9)
+                    .accessibilityLabel("版本 \(AppInfo.versionLabel)")
             }
-            .padding(.trailing, 6)
+            .padding(.trailing, 30)
+            .padding(.bottom, 2)
 
             HStack(spacing: 2) {
                 ForEach(AppPage.allCases) { page in

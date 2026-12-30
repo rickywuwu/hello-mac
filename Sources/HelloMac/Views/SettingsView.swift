@@ -128,7 +128,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Text("Hello V0.1.0 · 纯本地、离线可用的 macOS 工作台 · 作者：Ricky")
+                Text("Hello \(AppInfo.versionLabel) · 纯本地、离线可用的 macOS 工作台 · 作者：Ricky")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
             }
