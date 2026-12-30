@@ -116,7 +116,7 @@ struct QuickLinksView: View {
         .onChange(of: query) { _ in syncSelection() }
         .onChange(of: selectedCategory) { _ in syncSelection() }
         .onChange(of: model.quickLinks.map(\.id)) { _ in syncSelection() }
-        .keyboardNavigation(handleKey)
+        .keyboardNavigation(allowsTextInputNavigation: true, handleKey)
         .sheet(isPresented: $isCreating) {
             QuickLinkEditorSheet(link: nil, defaultGroup: selectedGroupName ?? "") { link in
                 Task {
@@ -153,25 +153,25 @@ struct QuickLinksView: View {
 
     private var categorySidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .foregroundStyle(helloAccent)
                 Text("网页快开")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(helloText)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 18)
+            .padding(.top, 18)
+            .padding(.bottom, 14)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text("自定义")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(helloSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 5)
                     categoryRow(title: "全部网站", icon: "square.grid.2x2", key: allKey, count: model.quickLinks.count)
                     categoryRow(title: "未分组", icon: "tray", key: ungroupedKey, count: model.quickLinks.filter { $0.group.isEmpty }.count)
                     ForEach(groups, id: \.self) { group in
@@ -183,11 +183,11 @@ struct QuickLinksView: View {
                         )
                     }
                 }
-                .padding(.horizontal, 6)
-                .padding(.bottom, 12)
+                .padding(.horizontal, 8)
+                .padding(.bottom, 16)
             }
         }
-        .frame(width: 196)
+        .frame(width: 228)
         .background(helloSidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
@@ -197,23 +197,23 @@ struct QuickLinksView: View {
         return Button {
             selectedCategory = key
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 9) {
                 Image(systemName: icon)
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(active ? helloAccent : helloSecondary)
-                    .frame(width: 16)
+                    .frame(width: 18)
                 Text(title)
-                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .font(.system(size: 14, weight: active ? .semibold : .regular))
                     .foregroundStyle(active ? helloAccent : helloText)
                     .lineLimit(1)
                 Spacer()
                 Text("\(count)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(helloSecondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(active ? helloAccent.opacity(0.8) : helloSecondary)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 7).fill(active ? helloAccentSoft : Color.clear))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 8).fill(active ? helloAccentSoft : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -221,29 +221,29 @@ struct QuickLinksView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(helloSecondary)
                 TextField("查找网页…", text: $query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
-            .frame(maxWidth: 360)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+            .frame(maxWidth: 420)
             Spacer()
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "keyboard")
                 Text("↑↓←→ 选择 · ↩ 打开 · 全局快速打开 \(HotKeyOption.option(for: model.quickLinkHotkey).label)")
             }
-            .font(.system(size: 11.5))
+            .font(.system(size: 12))
             .foregroundStyle(helloSecondary)
         }
-        .padding(.horizontal, 20)
-        .frame(height: 54)
+        .padding(.horizontal, 24)
+        .frame(height: 64)
         .background(helloSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
     }
@@ -268,9 +268,10 @@ struct QuickLinksView: View {
                             }
                         }
                     }
-                    .background(helloSurface, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
-                    .padding(18)
+                    .background(helloSurface, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(helloBorder, lineWidth: 1))
+                    .shadow(color: Color.black.opacity(0.04), radius: 10, x: 0, y: 3)
+                    .padding(24)
                 }
                 .background(helloCanvas)
                 .onChange(of: selectedLinkId) { id in
@@ -285,12 +286,12 @@ struct QuickLinksView: View {
 
     private func row(_ link: QuickLink) -> some View {
         let selected = selectedLinkId == link.id
-        return HStack(spacing: 12) {
-            QuickLinkIconBadge(iconData: link.iconData, colorHex: link.iconColorHex, fallback: link.name, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+        return HStack(spacing: 14) {
+            QuickLinkIconBadge(iconData: link.iconData, colorHex: link.iconColorHex, fallback: link.name, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
                     Text(link.name)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(helloText)
                         .lineLimit(1)
                     if !link.group.isEmpty {
@@ -306,14 +307,14 @@ struct QuickLinksView: View {
                     }
                 }
                 Text(rowSubtitle(link))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12.5))
                     .foregroundStyle(helloSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
             if let opened = link.lastOpenedAt, !opened.isEmpty {
                 Text("最近 \(DateHelper.relativeTime(opened))")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(helloSecondary)
             }
             Menu {
@@ -337,9 +338,9 @@ struct QuickLinksView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 13))
+                    .font(.system(size: 14))
                     .foregroundStyle(helloSecondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
@@ -357,12 +358,12 @@ struct QuickLinksView: View {
             .toggleStyle(.switch)
             .controlSize(.mini)
             Text(link.enabled ? "启用" : "停用")
-                .font(.system(size: 11.5))
+                .font(.system(size: 12.5))
                 .foregroundStyle(link.enabled ? helloText : helloSecondary)
-                .frame(width: 30, alignment: .leading)
+                .frame(width: 32, alignment: .leading)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .background(selected ? helloAccentSoft.opacity(0.75) : Color.clear)
         .contentShape(Rectangle())
         .id(link.id)
@@ -427,7 +428,7 @@ struct QuickLinksView: View {
                 }
             )) {
                 Text("开启分类启动（一键打开该分类下的所有网页）")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13.5))
                     .foregroundStyle(selectedGroupName == nil ? helloSecondary : helloText)
             }
             .toggleStyle(.switch)
@@ -436,7 +437,7 @@ struct QuickLinksView: View {
 
             if let group = selectedGroupName, !model.categoryLaunchGroups.contains(group) {
                 Text("在快速打开中搜索「\(group)」即可看到分类启动")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(helloSecondary)
                     .lineLimit(1)
             }
@@ -445,26 +446,26 @@ struct QuickLinksView: View {
                 isCreating = true
             } label: {
                 Label("新增网页快开", systemImage: "plus")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(helloAccent, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(helloAccent, in: RoundedRectangle(cornerRadius: 9))
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 20)
-        .frame(height: 56)
+        .padding(.horizontal, 24)
+        .frame(height: 64)
         .background(helloSurface)
         .overlay(alignment: .top) { Rectangle().fill(helloBorder).frame(height: 1) }
     }
 
     private func rowTag(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.system(size: 10.5))
+            .font(.system(size: 11.5))
             .foregroundStyle(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1.5)
             .background((color == helloSecondary ? helloSidebar : color.opacity(0.12)), in: Capsule())
             .lineLimit(1)
     }
@@ -555,17 +556,17 @@ struct QuickLinkEditorSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text(link == nil ? "新增网页快开" : "编辑网页快开")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(helloText)
                 Spacer()
                 Text("网页快开")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(helloAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
                     .background(helloAccentSoft, in: Capsule())
             }
 
@@ -576,9 +577,9 @@ struct QuickLinkEditorSheet: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("分类").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
+                            Text("分类").font(.system(size: 12.5, weight: .medium)).foregroundStyle(helloSecondary)
                             Text(effectiveGroup.isEmpty ? "未分组" : effectiveGroup)
-                                .font(.system(size: 13.5))
+                                .font(.system(size: 14))
                                 .foregroundStyle(helloText)
                         }
                         Spacer()
@@ -586,10 +587,10 @@ struct QuickLinkEditorSheet: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(helloSecondary)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -668,15 +669,15 @@ struct QuickLinkEditorSheet: View {
                 .buttonStyle(.plain)
                 .help("点击更换本地图标配色")
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("快开名称").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("快开名称").font(.system(size: 12.5, weight: .medium)).foregroundStyle(helloSecondary)
                     TextField("输入快开名称", text: $name)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 14))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 10)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                        .font(.system(size: 14.5))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
                 }
             }
 
@@ -702,13 +703,13 @@ struct QuickLinkEditorSheet: View {
                         } else {
                             TextField("输入网页地址，例如 https://…", text: $urlText)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 13.5))
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 10)
+                                .font(.system(size: 14))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 11)
                         }
                     }
-                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
 
                     Button {
                         fetchIconFromWebsite()
@@ -765,9 +766,9 @@ struct QuickLinkEditorSheet: View {
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("打开方式").font(.system(size: 11.5)).foregroundStyle(helloSecondary)
+                            Text("打开方式").font(.system(size: 12.5, weight: .medium)).foregroundStyle(helloSecondary)
                             Text(openModeLabel)
-                                .font(.system(size: 13.5))
+                                .font(.system(size: 14))
                                 .foregroundStyle(helloText)
                         }
                         Spacer()
@@ -775,10 +776,10 @@ struct QuickLinkEditorSheet: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(helloSecondary)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -846,8 +847,8 @@ struct QuickLinkEditorSheet: View {
             }
             .padding(.top, 2)
         }
-        .padding(24)
-        .frame(width: 600)
+        .padding(28)
+        .frame(width: 620)
         .background(helloSurface)
         .onAppear {
             browsers = installedQuickLinkBrowsers()

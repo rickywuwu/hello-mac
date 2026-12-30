@@ -11,28 +11,28 @@ private func helloDynamicColor(light: NSColor, dark: NSColor) -> Color {
 
 let helloAccent = Color(red: 0.2, green: 0.439, blue: 1.0) // #3370FF
 let helloCanvas = helloDynamicColor(
-    light: NSColor(calibratedRed: 0.961, green: 0.965, blue: 0.976, alpha: 1),
-    dark: NSColor(calibratedRed: 0.094, green: 0.098, blue: 0.106, alpha: 1)
+    light: NSColor(calibratedRed: 0.949, green: 0.953, blue: 0.965, alpha: 1),
+    dark: NSColor(calibratedRed: 0.082, green: 0.086, blue: 0.094, alpha: 1)
 )
 let helloSurface = helloDynamicColor(
     light: NSColor(calibratedRed: 1, green: 1, blue: 1, alpha: 1),
-    dark: NSColor(calibratedRed: 0.122, green: 0.129, blue: 0.141, alpha: 1)
+    dark: NSColor(calibratedRed: 0.118, green: 0.125, blue: 0.137, alpha: 1)
 )
 let helloSidebar = helloDynamicColor(
-    light: NSColor(calibratedRed: 0.969, green: 0.973, blue: 0.980, alpha: 1),
-    dark: NSColor(calibratedRed: 0.106, green: 0.110, blue: 0.121, alpha: 1)
+    light: NSColor(calibratedRed: 0.937, green: 0.945, blue: 0.957, alpha: 1),
+    dark: NSColor(calibratedRed: 0.102, green: 0.106, blue: 0.118, alpha: 1)
 )
 let helloBorder = helloDynamicColor(
-    light: NSColor(calibratedRed: 0.898, green: 0.906, blue: 0.922, alpha: 1),
+    light: NSColor(calibratedRed: 0.878, green: 0.890, blue: 0.906, alpha: 1),
     dark: NSColor(calibratedRed: 0.212, green: 0.224, blue: 0.247, alpha: 1)
 )
 let helloText = helloDynamicColor(
-    light: NSColor(calibratedRed: 0.122, green: 0.137, blue: 0.161, alpha: 1),
-    dark: NSColor(calibratedRed: 0.898, green: 0.910, blue: 0.929, alpha: 1)
+    light: NSColor(calibratedRed: 0.110, green: 0.125, blue: 0.149, alpha: 1),
+    dark: NSColor(calibratedRed: 0.914, green: 0.925, blue: 0.941, alpha: 1)
 )
 let helloSecondary = helloDynamicColor(
-    light: NSColor(calibratedRed: 0.392, green: 0.416, blue: 0.451, alpha: 1),
-    dark: NSColor(calibratedRed: 0.612, green: 0.639, blue: 0.675, alpha: 1)
+    light: NSColor(calibratedRed: 0.404, green: 0.435, blue: 0.482, alpha: 1),
+    dark: NSColor(calibratedRed: 0.620, green: 0.651, blue: 0.698, alpha: 1)
 )
 let helloAccentSoft = helloDynamicColor(
     light: NSColor(calibratedRed: 0.918, green: 0.941, blue: 1.0, alpha: 1),
@@ -63,7 +63,7 @@ struct MainView: View {
             }
         }
         .animation(.easeInOut(duration: 0.18), value: model.toastMessage)
-        .frame(minWidth: 980, minHeight: 640)
+        .frame(minWidth: 1060, minHeight: 680)
         .tint(helloAccent)
         .preferredColorScheme(colorScheme)
     }
@@ -77,42 +77,43 @@ struct MainView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 20) {
             ZStack(alignment: .bottomTrailing) {
                 HStack(spacing: 4) {
                     Text("Hello")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
                         .foregroundStyle(helloText)
                     Circle().fill(helloAccent).frame(width: 5, height: 5).offset(y: 4)
                 }
                 Text(AppInfo.versionLabel)
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(helloAccent)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
                     .background(helloAccentSoft, in: Capsule())
                     .overlay(Capsule().stroke(helloAccent.opacity(0.25), lineWidth: 0.5))
-                    .offset(x: 14, y: 9)
+                    .offset(x: 15, y: 10)
                     .accessibilityLabel("版本 \(AppInfo.versionLabel)")
             }
-            .padding(.trailing, 30)
+            .padding(.trailing, 32)
             .padding(.bottom, 2)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 4) {
                 ForEach(AppPage.allCases) { page in
                     Button {
                         switchPage(to: page)
                     } label: {
                         Label(page.title, systemImage: page.symbol)
-                            .font(.system(size: 13, weight: model.page == page ? .semibold : .regular))
+                            .font(.system(size: 13.5, weight: model.page == page ? .semibold : .regular))
                             .labelStyle(.titleAndIcon)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
                             .background(
-                                RoundedRectangle(cornerRadius: 7)
+                                RoundedRectangle(cornerRadius: 9)
                                     .fill(model.page == page ? helloAccentSoft : Color.clear)
                             )
                             .foregroundStyle(model.page == page ? helloAccent : helloSecondary)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("nav-\(page.rawValue)")
@@ -125,9 +126,9 @@ struct MainView: View {
                 Task { await model.cycleTheme() }
             } label: {
                 Image(systemName: model.themeMode == "system" ? "circle.lefthalf.filled" : model.themeMode == "light" ? "sun.max" : "moon")
-                    .font(.system(size: 14))
+                    .font(.system(size: 15))
                     .foregroundStyle(helloSecondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -137,16 +138,16 @@ struct MainView: View {
                 NSApp.sendAction(#selector(AppDelegate.openSettingsAction), to: NSApp.delegate, from: nil)
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 14))
+                    .font(.system(size: 15))
                     .foregroundStyle(helloSecondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("设置 (⌘,)")
         }
-        .padding(.horizontal, 16)
-        .frame(height: 48)
+        .padding(.horizontal, 22)
+        .frame(height: 58)
         .background(helloSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(helloBorder).frame(height: 1)
@@ -190,17 +191,21 @@ struct EmptyStateView: View {
     let message: String
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 30))
-                .foregroundStyle(.secondary)
-            Text(title).font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 36, weight: .light))
+                .foregroundStyle(.secondary.opacity(0.85))
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(helloText)
             Text(message)
-                .font(.system(size: 12.5))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 13.5))
+                .foregroundStyle(helloSecondary)
                 .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .frame(maxWidth: 360)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(40)
+        .padding(48)
     }
 }

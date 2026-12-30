@@ -123,7 +123,7 @@ public enum DateHelper {
 
     public static func displayShort(_ key: String) -> String {
         guard let date = date(fromKey: key) else { return key }
-        return dateTimeFormatter.string(from: date).replacingOccurrences(of: " HH:mm", with: "")
+        return dateTimeFormatter.string(from: date).components(separatedBy: " ").first ?? key
     }
 
     public static func displayDateTime(_ key: String, minutes: Int?) -> String {

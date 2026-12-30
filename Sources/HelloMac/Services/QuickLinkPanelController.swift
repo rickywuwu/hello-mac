@@ -281,7 +281,7 @@ struct QuickLinkPanelView: View {
                     .foregroundStyle(helloSecondary)
                 TextField("搜索日志、待办、笔记、网站…", text: $model.query)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 18))
+                    .font(.system(size: 20))
                     .focused($searchFocused)
                     .onSubmit {
                         if let result = model.selectedResult() { onActivate(result) }
@@ -303,8 +303,8 @@ struct QuickLinkPanelView: View {
                     .padding(.vertical, 3)
                     .background(helloAccentSoft, in: Capsule())
             }
-            .padding(.horizontal, 18)
-            .frame(height: 58)
+            .padding(.horizontal, 20)
+            .frame(height: 64)
             Rectangle().fill(helloBorder).frame(height: 1)
 
             if model.results.isEmpty {
@@ -353,17 +353,17 @@ struct QuickLinkPanelView: View {
             Rectangle().fill(helloBorder).frame(height: 1)
             HStack(spacing: 10) {
                 Text("↑↓←→ 选择 · ↩ 打开 · Esc 取消")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(helloSecondary)
                 Spacer()
                 Text("\(model.results.count) 项结果")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundStyle(helloSecondary)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 34)
+            .padding(.horizontal, 18)
+            .frame(height: 38)
         }
-        .frame(width: 740, height: 540)
+        .frame(width: 780, height: 580)
         .background(helloSurface)
         .onAppear {
             searchFocused = true
@@ -377,7 +377,7 @@ struct QuickLinkPanelView: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 11.5, weight: .semibold))
+            .font(.system(size: 12.5, weight: .semibold))
             .foregroundStyle(helloSecondary)
             .padding(.horizontal, 2)
     }
@@ -423,13 +423,13 @@ struct QuickLinkPanelView: View {
                     .frame(width: 38, height: 38)
                 }
                 Text(result.title)
-                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
                     .foregroundStyle(titleColor)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
             .padding(.horizontal, 4)
             .background(
                 RoundedRectangle(cornerRadius: 9)
@@ -469,26 +469,26 @@ struct QuickLinkPanelView: View {
                         .foregroundStyle(color)
                 }
                 .frame(width: 30, height: 30)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(result.title)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(selected ? helloAccent : helloText)
                         .lineLimit(1)
                     Text(result.subtitle)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                         .lineLimit(1)
                 }
                 Spacer()
                 Text(kindLabel)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(helloSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
                     .background(helloSidebar, in: Capsule())
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
             .background(RoundedRectangle(cornerRadius: 8).fill(selected ? helloAccentSoft : Color.clear))
             .contentShape(Rectangle())
         }
@@ -525,7 +525,7 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
 
     init(appModel: AppModel) {
         self.appModel = appModel
-        let rect = NSRect(x: 0, y: 0, width: 740, height: 540)
+        let rect = NSRect(x: 0, y: 0, width: 780, height: 580)
         panel = QuickLinkPanel(contentRect: rect, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         model.appModel = appModel

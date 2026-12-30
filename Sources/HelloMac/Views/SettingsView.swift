@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var notificationStatus = "检查中…"
     @State private var busy = false
     @State private var statusText = ""
+    @State private var testStatus = ""
+    @State private var sendingTest = false
     @State private var restoreCandidate: URL?
     @State private var restoreManifest: BackupManifest?
     @State private var errorMessage: String?
@@ -17,7 +19,16 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("设置")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(helloText)
+                    Text("个性化、提醒与本地数据管理")
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(helloSecondary)
+                }
+
                 section("外观") {
                     Picker("主题", selection: Binding(get: { model.themeMode }, set: { value in
                         Task { await model.setThemeMode(value) }
@@ -27,15 +38,16 @@ struct SettingsView: View {
                         Text("深色").tag("dark")
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 360)
+                    .frame(maxWidth: 420)
                 }
 
                 section("基础") {
-                    HStack {
-                        Text("问候语称呼").frame(width: 110, alignment: .leading)
+                    HStack(spacing: 12) {
+                        Text("问候语称呼").frame(width: 120, alignment: .leading)
                         TextField("可选，例如：Ricky", text: $displayName)
                             .textFieldStyle(.roundedBorder)
-                            .frame(maxWidth: 280)
+                            .font(.system(size: 13.5))
+                            .frame(maxWidth: 300)
                             .onChange(of: displayName) { newValue in
                                 nameTask?.cancel()
                                 nameTask = Task {
@@ -45,8 +57,8 @@ struct SettingsView: View {
                                 }
                             }
                     }
-                    HStack {
-                        Text("快捷链接快捷键").frame(width: 110, alignment: .leading)
+                    HStack(spacing: 12) {
+                        Text("快捷链接快捷键").frame(width: 120, alignment: .leading)
                         Picker("", selection: Binding(get: { model.quickLinkHotkey }, set: { value in
                             Task {
                                 let ok = await model.setQuickLinkHotkey(value)
@@ -58,36 +70,57 @@ struct SettingsView: View {
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 180)
-                        Text("前台也可在 350ms 内双击 Command 唤起").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        .frame(width: 190)
+                        Text("前台也可在 350ms 内双击 Command 唤起")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(helloSecondary)
                     }
                 }
 
                 section("消息提醒") {
-                    HStack {
-                        Text("系统通知权限：\(notificationStatus)").font(.system(size: 12.5))
+                    HStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(notificationStatus == "已允许" || notificationStatus == "临时允许" ? Color.green : Color.orange)
+                                .frame(width: 7, height: 7)
+                            Text("系统通知权限：\(notificationStatus)")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundStyle(helloText)
+                        }
                         Spacer()
                         Button("请求权限") {
-                            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
-                                refreshNotificationStatus()
-                            }
+                            requestNotificationPermission()
                         }
                         Button("打开系统设置") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                                NSWorkspace.shared.open(url)
-                            }
+                            openNotificationSystemSettings()
                         }
                     }
-                    Text("提醒仅在 Hello 进程运行期间发送；进程退出后不保证提醒。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        Button {
+                            sendTestReminder()
+                        } label: {
+                            Label("发送测试提醒", systemImage: "bell.badge")
+                        }
+                        .disabled(sendingTest)
+                        if !testStatus.isEmpty {
+                            Text(testStatus)
+                                .font(.system(size: 12.5))
+                                .foregroundStyle(testStatus.contains("失败") || testStatus.contains("未开启") ? .red : helloSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Text("提醒由 macOS 系统通知中心定时发送：到点后应用前台会显示横幅并播放提示音，应用退出后已排期的提醒仍会按时送达。若收不到提醒，请先确认系统通知权限已允许，再用「发送测试提醒」验证。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(helloSecondary)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 section("数据备份与导出") {
-                    HStack {
-                        Text("备份目录").frame(width: 110, alignment: .leading)
+                    HStack(spacing: 12) {
+                        Text("备份目录").frame(width: 120, alignment: .leading)
                         Text(model.backupDirectory)
-                            .font(.system(size: 12))
+                            .font(.system(size: 13))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
@@ -95,8 +128,8 @@ struct SettingsView: View {
                         Button("选择目录") { chooseBackupDirectory() }
                     }
                     Text("当前数据：日志 \(counts["logs"] ?? 0) 篇 · 笔记 \(counts["notes"] ?? 0) 条 · 待办 \(counts["todos"] ?? 0) 项 · 日程 \(counts["events"] ?? 0) 项 · 快捷链接 \(counts["quickLinks"] ?? 0) 条 · 图片 \(counts["assets"] ?? 0) 张")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(helloSecondary)
                     HStack(spacing: 10) {
                         Button {
                             Task { await exportSnapshot() }
@@ -121,18 +154,23 @@ struct SettingsView: View {
                         ProgressView().controlSize(.small)
                     }
                     if !statusText.isEmpty {
-                        Text(statusText).font(.system(size: 12)).foregroundStyle(.secondary).textSelection(.enabled)
+                        Text(statusText)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(helloSecondary)
+                            .textSelection(.enabled)
                     }
                     Text("完整备份包含独立 SQLite 快照与 manifest.json；Markdown 适合阅读归档，不承担完整恢复。恢复前会先校验完整性、版本与外键，并自动保留恢复前快照。")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(helloSecondary)
+                        .lineSpacing(3)
                 }
 
                 Text("Hello \(AppInfo.versionLabel) · 纯本地、离线可用的 macOS 工作台 · 作者：Ricky")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(helloSecondary.opacity(0.75))
             }
-            .padding(24)
+            .padding(32)
+            .frame(maxWidth: 760, alignment: .leading)
         }
         .background(helloCanvas)
         .onAppear {
@@ -164,14 +202,88 @@ struct SettingsView: View {
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(helloText)
             content()
+                .font(.system(size: 13.5))
         }
-        .padding(16)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(helloSurface))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 12).fill(helloSurface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(helloBorder, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.035), radius: 8, x: 0, y: 2)
+    }
+
+    private func requestNotificationPermission() {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                switch settings.authorizationStatus {
+                case .denied:
+                    testStatus = "通知权限已被关闭，请在系统设置中开启 Hello 通知"
+                    openNotificationSystemSettings()
+                default:
+                    center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                        DispatchQueue.main.async {
+                            refreshNotificationStatus()
+                            testStatus = "权限请求已完成，可点击「发送测试提醒」验证效果"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func openNotificationSystemSettings() {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.rickywuwu.hello.native"
+        let raw = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(bundleID)"
+        if let url = URL(string: raw) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func sendTestReminder() {
+        sendingTest = true
+        testStatus = ""
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
+            DispatchQueue.main.async {
+                refreshNotificationStatus()
+                if let error {
+                    testStatus = "请求通知权限失败：\(error.localizedDescription)"
+                    sendingTest = false
+                    return
+                }
+                guard granted else {
+                    testStatus = "通知权限未开启，请点击「打开系统设置」允许 Hello 通知"
+                    sendingTest = false
+                    return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = "Hello 测试提醒"
+                content.subtitle = "定时提醒工作正常"
+                content.body = "这是一条验证系统通知权限与提醒调度的测试通知。"
+                content.sound = .default
+                let request = UNNotificationRequest(
+                    identifier: "hello-reminder-test-\(UUID().uuidString)",
+                    content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+                )
+                center.add(request) { addError in
+                    DispatchQueue.main.async {
+                        if let addError {
+                            testStatus = "测试提醒发送失败：\(addError.localizedDescription)"
+                        } else {
+                            testStatus = "已发送测试提醒，1 秒后应出现系统通知横幅"
+                        }
+                        sendingTest = false
+                        refreshNotificationStatus()
+                    }
+                }
+            }
+        }
     }
 
     private func refreshCounts() {

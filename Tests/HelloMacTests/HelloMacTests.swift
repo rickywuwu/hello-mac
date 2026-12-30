@@ -56,6 +56,36 @@ final class HelloMacTests: XCTestCase {
         XCTAssertTrue(after[todo.id]?.isEmpty ?? true)
     }
 
+    func testReminderDateAndReceipts() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let todo = TodoItem(title: "提醒待办", dueDate: "2026-12-30", dueMinutes: 600, reminderMinutes: 15)
+        let todoOccurrences = RecurrenceEngine.occurrences(for: todo, in: "2026-12-30"..."2026-12-30", completedOccurrenceDates: [])
+        XCTAssertEqual(todoOccurrences.count, 1)
+        let todoReminder = try XCTUnwrap(RecurrenceEngine.reminderDate(for: todoOccurrences[0]))
+        let expectedTodo = try XCTUnwrap(DateHelper.dateTime(from: "2026-12-30", minutes: 585))
+        XCTAssertEqual(todoReminder.timeIntervalSince1970, expectedTodo.timeIntervalSince1970, accuracy: 1)
+
+        let allDayEvent = CalendarEvent(title: "全天日程", startDate: "2026-12-30", endDate: "2026-12-30", allDay: true, reminderMinutes: 0)
+        let eventOccurrences = RecurrenceEngine.occurrences(for: allDayEvent, in: "2026-12-30"..."2026-12-30")
+        XCTAssertEqual(eventOccurrences.count, 1)
+        let eventReminder = try XCTUnwrap(RecurrenceEngine.reminderDate(for: eventOccurrences[0]))
+        let expectedEvent = try XCTUnwrap(DateHelper.dateTime(from: "2026-12-30", minutes: 9 * 60))
+        XCTAssertEqual(eventReminder.timeIntervalSince1970, expectedEvent.timeIntervalSince1970, accuracy: 1)
+        XCTAssertNil(RecurrenceEngine.reminderDate(for: ItemOccurrence(
+            kind: .todo, itemId: todo.id, title: todo.title, notes: "", occurrenceDate: "2026-12-30",
+            startDate: "2026-12-30", startMinutes: 600, endDate: "2026-12-30", endMinutes: 600,
+            allDay: false, completed: false, reminderMinutes: nil, repeatRule: .none, repeatVersion: 1
+        )))
+
+        let reminderKey = String(Int(todoReminder.timeIntervalSince1970))
+        let hasBefore = try await repo.hasReminderReceipt(itemType: "todo", itemId: todo.id, ruleVersion: 1, occurrenceKey: "2026-12-30", reminderAt: reminderKey)
+        XCTAssertFalse(hasBefore)
+        try await repo.recordReminderReceipt(itemType: "todo", itemId: todo.id, ruleVersion: 1, occurrenceKey: "2026-12-30", reminderAt: reminderKey)
+        let hasAfter = try await repo.hasReminderReceipt(itemType: "todo", itemId: todo.id, ruleVersion: 1, occurrenceKey: "2026-12-30", reminderAt: reminderKey)
+        XCTAssertTrue(hasAfter)
+    }
+
     func testEventValidationAndCrossDayExpansion() async throws {
         let (repo, root) = try makeRepository()
         defer { try? FileManager.default.removeItem(at: root) }

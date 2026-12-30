@@ -15,6 +15,10 @@ public final class Repository: @unchecked Sendable {
     }
 
     public static func defaultDatabaseURL() -> URL {
+        // 便于开发验证：HELLO_DB_PATH 可指定独立测试数据库，避免改动日常数据
+        if let custom = ProcessInfo.processInfo.environment["HELLO_DB_PATH"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom)
+        }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return base

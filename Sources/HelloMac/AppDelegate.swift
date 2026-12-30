@@ -54,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if ProcessInfo.processInfo.environment["HELLO_OPEN_QUICK_PANEL"] == "1" {
                     quickLinkPanel?.show()
                 }
+                if ProcessInfo.processInfo.environment["HELLO_OPEN_SETTINGS"] == "1" {
+                    showSettingsWindow()
+                }
             }
         } catch {
             let alert = NSAlert()
@@ -130,17 +133,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let root = MainView().environmentObject(model)
         let hosting = NSHostingView(rootView: root)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
+            contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "Hello"
-        window.minSize = NSSize(width: 980, height: 640)
+        window.minSize = NSSize(width: 1060, height: 680)
         window.contentView = hosting
         window.delegate = self
         window.center()
         window.setFrameAutosaveName("HelloMainWindow")
+        // 旧显示器布局失效时，避免主窗口恢复到不可见的屏幕外
+        let hasVisibleArea = NSScreen.screens.contains { screen in
+            let intersection = screen.visibleFrame.intersection(window.frame)
+            return !intersection.isNull && intersection.width > 120 && intersection.height > 120
+        }
+        if !hasVisibleArea {
+            window.center()
+        }
         mainWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -163,13 +174,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let hosting = NSHostingView(rootView: SettingsView().environmentObject(model))
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 700),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "设置"
-        window.minSize = NSSize(width: 560, height: 480)
+        window.minSize = NSSize(width: 620, height: 540)
         window.contentView = hosting
         window.isReleasedWhenClosed = false
         settingsWindow = window

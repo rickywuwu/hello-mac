@@ -37,6 +37,7 @@ struct TodosView: View {
     @State private var sheetTarget: CalendarSheetTarget?
     @State private var deleteTarget: TodoItem?
     @State private var errorMessage: String?
+    @State private var highlightedTodoId: String?
 
     private func completed(for todo: TodoItem) -> Bool {
         if todo.repeatRule == .none { return todo.completed }
@@ -69,29 +70,52 @@ struct TodosView: View {
                     ForEach(TodoFilter.allCases) { item in Text(item.title).tag(item) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 280)
+                .frame(width: 300)
                 Spacer()
-                Text("共 \(model.todos.count) 项 · 进行中 \(activeCount)")
+                Image(systemName: "keyboard")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(helloSecondary.opacity(0.8))
+                    .help("↑↓←→ 选择待办，回车打开编辑")
+                Text("共 \(model.todos.count) 项 · 进行中 \(activeCount)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloSecondary)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 14)
+            .background(helloSurface)
             Divider()
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    if filteredTodos.isEmpty {
-                        EmptyStateView(icon: "checklist", title: "没有符合条件的待办", message: "在上方输入标题并回车，开始规划今天的工作。")
-                    } else {
-                        ForEach(filteredTodos) { todo in
-                            todoRow(todo)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        if filteredTodos.isEmpty {
+                            EmptyStateView(icon: "checklist", title: "没有符合条件的待办", message: "在上方输入标题并回车，开始规划今天的工作。")
+                                .frame(minHeight: 360)
+                        } else {
+                            ForEach(filteredTodos) { todo in
+                                todoRow(todo)
+                                    .id(todo.id)
+                            }
                         }
                     }
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 22)
                 }
-                .padding(20)
+                .onChange(of: highlightedTodoId) { id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.12)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
             }
         }
         .background(helloCanvas)
+        .onAppear { syncTodoHighlight() }
+        .onChange(of: filter) { _ in
+            highlightedTodoId = nil
+            syncTodoHighlight()
+        }
+        .onChange(of: filteredTodos.map(\.id)) { _ in syncTodoHighlight() }
+        .keyboardNavigation(handleTodoKey)
         .task {
             if let pending = model.pendingTodoId {
                 model.pendingTodoId = nil
@@ -128,62 +152,100 @@ struct TodosView: View {
     }
 
     private var addBar: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("待办")
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(helloText)
+                Text("规划并追踪今天的工作")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloSecondary)
+                Spacer()
+            }
             HStack(spacing: 10) {
-                TextField("添加一条待办，回车保存…", text: $newTitle)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await addTodo() } }
+                HStack(spacing: 8) {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(helloSecondary)
+                    TextField("添加一条待办，按回车保存…", text: $newTitle)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14.5))
+                        .onSubmit { Task { await addTodo() } }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+
                 Button {
                     Task { await addTodo() }
                 } label: {
-                    Label("添加", systemImage: "plus").font(.system(size: 13))
+                    Label("添加", systemImage: "plus")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .padding(.horizontal, 4)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(helloAccent)
+                .controlSize(.large)
             }
-            HStack(spacing: 14) {
-                HStack(spacing: 6) {
-                    Text("优先级").font(.system(size: 11.5)).foregroundStyle(.secondary)
+            HStack(spacing: 22) {
+                HStack(spacing: 8) {
+                    Text("优先级")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(helloSecondary)
                     Picker("", selection: $newPriority) {
                         ForEach(TodoPriority.allCases) { item in Text(item.label).tag(item) }
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 116)
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 132)
                 }
-                HStack(spacing: 6) {
-                    Text("重要程度").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text("重要程度")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(helloSecondary)
                     Picker("", selection: $newImportance) {
                         ForEach(TodoImportance.allCases) { item in Text(item.label).tag(item) }
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(width: 160)
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 190)
                 }
-                HStack(spacing: 4) {
-                    Text("截止").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                    ForEach(quickDueOptions) { option in
-                        Button(option.title) {
-                            selectedQuickDue = selectedQuickDue == option.id ? "" : option.id
-                        }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(
-                            Capsule().fill(selectedQuickDue == option.id ? helloAccent.opacity(0.18) : Color.secondary.opacity(0.08))
-                        )
-                        .foregroundStyle(selectedQuickDue == option.id ? helloAccent : Color.secondary)
+                Spacer()
+            }
+            HStack(spacing: 8) {
+                Text("快捷截止")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(helloSecondary)
+                ForEach(quickDueOptions) { option in
+                    Button(option.title) {
+                        selectedQuickDue = selectedQuickDue == option.id ? "" : option.id
                     }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12.5, weight: selectedQuickDue == option.id ? .semibold : .regular))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule().fill(selectedQuickDue == option.id ? helloAccent.opacity(0.16) : helloCanvas)
+                    )
+                    .overlay(
+                        Capsule().stroke(selectedQuickDue == option.id ? helloAccent.opacity(0.35) : helloBorder, lineWidth: 1)
+                    )
+                    .foregroundStyle(selectedQuickDue == option.id ? helloAccent : helloSecondary)
                 }
                 Spacer()
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 20)
         .background(helloSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
     }
 
     private func todoRow(_ todo: TodoItem) -> some View {
         let isCompleted = completed(for: todo)
-        return HStack(alignment: .top, spacing: 10) {
+        let selected = highlightedTodoId == todo.id
+        return HStack(alignment: .top, spacing: 12) {
             Button {
                 Task {
                     do {
@@ -192,61 +254,108 @@ struct TodosView: View {
                 }
             } label: {
                 Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 18))
-                    .foregroundStyle(isCompleted ? Color.green : Color.secondary)
+                    .font(.system(size: 20))
+                    .foregroundStyle(isCompleted ? Color.green : helloSecondary)
+                    .padding(.top, 1)
             }
             .buttonStyle(.plain)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(todo.title)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .strikethrough(isCompleted)
-                    .foregroundStyle(isCompleted ? .secondary : .primary)
-                HStack(spacing: 6) {
+                    .foregroundStyle(isCompleted ? helloSecondary : helloText)
+                HStack(spacing: 8) {
                     Text(todo.priority.fullLabel)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 12))
                         .foregroundStyle(todo.priority == .high ? .red : (todo.priority == .medium ? helloAccent : .green))
                     if todo.importance != .normal {
                         Text(todo.importance.label)
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 12))
                             .foregroundStyle(todo.importance == .urgent ? .red : .orange)
                     }
                     if let due = todo.dueDate {
                         Text(DateHelper.displayDateTime(due, minutes: todo.dueMinutes))
-                            .font(.system(size: 11))
-                            .foregroundStyle(due < DateHelper.todayKey() && !isCompleted ? .red : .secondary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(due < DateHelper.todayKey() && !isCompleted ? .red : helloSecondary)
                     }
                     if todo.repeatRule != .none {
-                        Text(todo.repeatRule.label).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                        Text(todo.repeatRule.label).font(.system(size: 12)).foregroundStyle(helloSecondary)
                     }
                     if let reminder = todo.reminderMinutes {
                         Label(reminder == 0 ? "准时" : "提前 \(reminder) 分钟", systemImage: "bell")
-                            .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            .font(.system(size: 12)).foregroundStyle(helloSecondary)
                     }
                 }
                 if !todo.notes.isEmpty {
-                    Text(todo.notes).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(todo.notes).font(.system(size: 13)).foregroundStyle(helloSecondary).lineLimit(2)
                 }
             }
-            Spacer()
+            Spacer(minLength: 12)
             Button {
                 sheetTarget = .editTodo(todo)
             } label: {
                 Image(systemName: "square.and.pencil")
+                    .font(.system(size: 14))
+                    .frame(width: 28, height: 28)
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
+            .foregroundStyle(helloSecondary)
             .help("编辑待办")
             Button {
                 deleteTarget = todo
             } label: {
                 Image(systemName: "trash")
+                    .font(.system(size: 14))
+                    .frame(width: 28, height: 28)
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            .foregroundStyle(helloSecondary)
             .help("删除待办")
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10).fill(helloSurface))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12).fill(selected ? helloAccentSoft.opacity(0.85) : helloSurface))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(selected ? helloAccent.opacity(0.45) : helloBorder, lineWidth: selected ? 1.5 : 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            highlightedTodoId = todo.id
+        }
+    }
+
+    private func syncTodoHighlight() {
+        let ids = filteredTodos.map(\.id)
+        if let current = highlightedTodoId, ids.contains(current) { return }
+        highlightedTodoId = filteredTodos.first?.id
+    }
+
+    private func handleTodoKey(_ key: KeyboardNavigationKey) -> Bool {
+        let list = filteredTodos
+        guard !list.isEmpty else { return false }
+        switch key {
+        case .up, .left:
+            moveTodoHighlight(-1)
+            return true
+        case .down, .right:
+            moveTodoHighlight(1)
+            return true
+        case .enter:
+            guard let id = highlightedTodoId, let todo = list.first(where: { $0.id == id }) else { return false }
+            sheetTarget = .editTodo(todo)
+            return true
+        }
+    }
+
+    private func moveTodoHighlight(_ delta: Int) {
+        let list = filteredTodos
+        guard !list.isEmpty else { return }
+        if let id = highlightedTodoId, let index = list.firstIndex(where: { $0.id == id }) {
+            let next = max(0, min(list.count - 1, index + delta))
+            highlightedTodoId = list[next].id
+        } else {
+            highlightedTodoId = delta >= 0 ? list.first?.id : list.last?.id
+        }
     }
 
     private func addTodo() async {

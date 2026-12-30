@@ -11,8 +11,10 @@ struct LogsView: View {
     @State private var saveState = "idle"
     @State private var saveTask: Task<Void, Never>?
     @State private var pickerDate = Date()
+    @State private var showDatePicker = false
     @State private var showAddTodo = false
     @State private var conflictRevision: Int?
+    @State private var highlightedLogDate: String?
 
     private var selectedDate: String { model.selectedLogDate }
 
@@ -24,17 +26,32 @@ struct LogsView: View {
         .task {
             pickerDate = DateHelper.date(fromKey: selectedDate) ?? Date()
             await load(date: selectedDate)
+            syncLogHighlight()
         }
+        .onAppear {
+            syncLogHighlight()
+            if ProcessInfo.processInfo.environment["HELLO_OPEN_ADD_TODO"] == "1" {
+                showAddTodo = true
+            }
+        }
+        .onChange(of: model.logs.map(\.date)) { _ in syncLogHighlight() }
         .onChange(of: model.selectedLogDate) { newValue in
+            if model.logs.contains(where: { $0.date == newValue }) {
+                highlightedLogDate = newValue
+            } else {
+                syncLogHighlight()
+            }
             guard newValue != loadedDate else { return }
             pickerDate = DateHelper.date(fromKey: newValue) ?? Date()
             Task { await load(date: newValue) }
         }
         .onChange(of: pickerDate) { newValue in
+            showDatePicker = false
             let key = DateHelper.key(from: newValue)
             guard key != selectedDate else { return }
             Task { await requestDateChange(to: key) }
         }
+        .keyboardNavigation(handleLogKey)
         .sheet(isPresented: $showAddTodo) {
             AddTodoSheet(initialDate: selectedDate) { title, priority, importance in
                 Task {
@@ -59,119 +76,198 @@ struct LogsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("历史日志").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Text("历史日志")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(helloText)
                 Spacer()
                 Button {
                     Task { await requestDateChange(to: DateHelper.todayKey()) }
                 } label: {
-                    Text("今天").font(.system(size: 12))
+                    Text("今天")
+                        .font(.system(size: 12.5, weight: .medium))
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
+                .foregroundStyle(helloAccent)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
 
             if model.logs.isEmpty {
                 Text("还没有日志，从今天开始记录吧。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloSecondary)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 6)
                 Spacer()
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(model.logs) { log in
-                            Button {
-                                Task { await requestDateChange(to: log.date) }
-                            } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(DateHelper.displayShort(log.date))
-                                        .font(.system(size: 12.5, weight: log.date == selectedDate ? .semibold : .regular))
-                                    Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(42))
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(model.logs) { log in
+                                let active = highlightedLogDate == log.date
+                                Button {
+                                    highlightedLogDate = log.date
+                                    Task { await requestDateChange(to: log.date) }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(DateHelper.displayShort(log.date))
+                                            .font(.system(size: 13.5, weight: log.date == selectedDate ? .semibold : .medium))
+                                            .foregroundStyle(log.date == selectedDate ? helloAccent : helloText)
+                                        Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(42))
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(helloSecondary)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9)
+                                            .fill(active ? helloAccentSoft : Color.clear)
+                                    )
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 7)
-                                        .fill(log.date == selectedDate ? helloAccent.opacity(0.14) : Color.clear)
-                                )
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain)
+                                .id(log.date)
                             }
-                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 16)
+                    }
+                    .onChange(of: highlightedLogDate) { date in
+                        guard let date else { return }
+                        withAnimation(.easeInOut(duration: 0.12)) {
+                            proxy.scrollTo(date, anchor: .center)
                         }
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 12)
                 }
+                HStack(spacing: 5) {
+                    Image(systemName: "keyboard")
+                    Text("↑↓←→ 选择 · ↩ 切换日期")
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(helloSecondary.opacity(0.85))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 14)
             }
         }
-        .frame(width: 240)
+        .frame(width: 260)
         .background(helloSidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
 
     private var editorPane: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button { Task { await requestDateChange(to: DateHelper.addDays(-1, to: selectedDate)) } } label: {
                     Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .foregroundStyle(helloSecondary)
                 .help("前一天")
+
                 Text(DateHelper.displayDate(selectedDate))
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(helloText)
+                    .lineLimit(1)
+
                 Button { Task { await requestDateChange(to: DateHelper.addDays(1, to: selectedDate)) } } label: {
                     Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
+                .foregroundStyle(helloSecondary)
                 .help("后一天")
-                DatePicker("", selection: $pickerDate, displayedComponents: .date)
-                    .labelsHidden()
-                    .datePickerStyle(.compact)
-                    .frame(width: 32)
-                    .help("选择日期")
+
+                Button {
+                    showDatePicker.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text(DateHelper.displayShort(selectedDate))
+                            .font(.system(size: 13, weight: .medium))
+                    }
+                    .foregroundStyle(helloText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("选择日期")
+                .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
+                    VStack(spacing: 10) {
+                        DatePicker("选择日期", selection: $pickerDate, displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .labelsHidden()
+                            .environment(\.locale, Locale(identifier: "zh_CN"))
+                        HStack {
+                            Button("回到今天") {
+                                pickerDate = Date()
+                                showDatePicker = false
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(helloAccent)
+                            Spacer()
+                            Text(DateHelper.displayShort(selectedDate))
+                                .font(.system(size: 12))
+                                .foregroundStyle(helloSecondary)
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                    .padding(14)
+                    .frame(width: 310)
+                    .background(helloSurface)
+                }
+
                 Spacer()
+
                 Button {
                     showAddTodo = true
                 } label: {
                     Label("为当天添加待办", systemImage: "plus.circle")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13, weight: .medium))
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.small)
+                .controlSize(.regular)
+
                 Text(saveStatus)
-                    .font(.system(size: 12))
-                    .foregroundStyle(saveState == "error" ? .red : .secondary)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(saveState == "error" ? .red : helloSecondary)
+                    .lineLimit(1)
+
                 Button {
                     Task { _ = await saveCurrent(force: true) }
                 } label: {
                     Text("保存")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: 13, weight: .medium))
+                        .padding(.horizontal, 4)
                 }
                 .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .controlSize(.regular)
                 .tint(helloAccent)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 16)
 
             Divider()
 
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $content)
-                    .font(.system(size: 14.5))
-                    .lineSpacing(6)
+                    .font(.system(size: 15.5))
+                    .lineSpacing(7)
                     .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 16)
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 22)
                     .disabled(isLoading)
                     .onChange(of: content) { _ in
                         guard !isLoading else { return }
@@ -179,10 +275,10 @@ struct LogsView: View {
                     }
                 if content.isEmpty && !isLoading {
                     Text("写下今天的工作、进展与想法…")
-                        .font(.system(size: 14.5))
+                        .font(.system(size: 15.5))
                         .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 25)
-                        .padding(.vertical, 16)
+                        .padding(.horizontal, 34)
+                        .padding(.vertical, 22)
                         .allowsHitTesting(false)
                 }
             }
@@ -191,15 +287,15 @@ struct LogsView: View {
             Divider()
             HStack {
                 Text("\(content.count) 字")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(helloSecondary)
                 Spacer()
                 Text("数据仅保存在本机 SQLite")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12))
+                    .foregroundStyle(helloSecondary.opacity(0.75))
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 28)
+            .padding(.vertical, 10)
         }
         .background(helloSurface)
     }
@@ -269,6 +365,44 @@ struct LogsView: View {
         }
     }
 
+    private func syncLogHighlight() {
+        let dates = model.logs.map(\.date)
+        if let current = highlightedLogDate, dates.contains(current) { return }
+        if dates.contains(selectedDate) {
+            highlightedLogDate = selectedDate
+        } else {
+            highlightedLogDate = model.logs.first?.date
+        }
+    }
+
+    private func handleLogKey(_ key: KeyboardNavigationKey) -> Bool {
+        let logs = model.logs
+        guard !logs.isEmpty else { return false }
+        switch key {
+        case .up, .left:
+            moveLogHighlight(-1)
+            return true
+        case .down, .right:
+            moveLogHighlight(1)
+            return true
+        case .enter:
+            guard let date = highlightedLogDate, logs.contains(where: { $0.date == date }) else { return false }
+            Task { await requestDateChange(to: date) }
+            return true
+        }
+    }
+
+    private func moveLogHighlight(_ delta: Int) {
+        let list = model.logs
+        guard !list.isEmpty else { return }
+        if let date = highlightedLogDate, let index = list.firstIndex(where: { $0.date == date }) {
+            let next = max(0, min(list.count - 1, index + delta))
+            highlightedLogDate = list[next].date
+        } else {
+            highlightedLogDate = delta >= 0 ? list.first?.date : list.last?.date
+        }
+    }
+
     private func requestDateChange(to key: String) async {
         guard key != selectedDate else { return }
         let saved = await saveCurrent(force: true)
@@ -292,50 +426,99 @@ struct AddTodoSheet: View {
     @State private var errorText = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("新建待办").font(.system(size: 16, weight: .semibold))
-            TextField("待办标题", text: $title)
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Text("优先级")
-                Picker("", selection: $priority) {
-                    ForEach(TodoPriority.allCases) { item in Text(item.label).tag(item) }
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("新建待办")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(helloText)
+                Text("为 \(DateHelper.displayShort(initialDate)) 添加一条待办事项")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("待办标题")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(helloSecondary)
+                TextField("输入待办标题", text: $title)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14.5))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                    .onSubmit { submit() }
+            }
+
+            HStack(alignment: .top, spacing: 18) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("优先级")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(helloSecondary)
+                    Picker("", selection: $priority) {
+                        ForEach(TodoPriority.allCases) { item in Text(item.label).tag(item) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 160)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("重要程度")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(helloSecondary)
+                    Picker("", selection: $importance) {
+                        ForEach(TodoImportance.allCases) { item in Text(item.label).tag(item) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(helloSecondary)
+                Text("截止日期")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloSecondary)
+                Text(DateHelper.displayShort(initialDate))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(helloText)
                 Spacer()
-                Text("重要程度")
-                Picker("", selection: $importance) {
-                    ForEach(TodoImportance.allCases) { item in Text(item.label).tag(item) }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(width: 200)
             }
-            Text("截止日期：\(DateHelper.displayShort(initialDate))")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+
             if !errorText.isEmpty {
-                Text(errorText).font(.system(size: 12)).foregroundStyle(.red)
+                Text(errorText)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.red)
             }
-            HStack {
+
+            HStack(spacing: 10) {
                 Spacer()
                 Button("取消") { dismiss() }
-                Button("添加") {
-                    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty else {
-                        errorText = "标题不能为空"
-                        return
-                    }
-                    onCreate(trimmed, priority, importance)
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(helloAccent)
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                Button("添加") { submit() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(helloAccent)
             }
         }
-        .padding(22)
-        .frame(width: 440)
+        .padding(26)
+        .frame(width: 500)
+        .background(helloSurface)
+    }
+
+    private func submit() {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            errorText = "标题不能为空"
+            return
+        }
+        onCreate(trimmed, priority, importance)
+        dismiss()
     }
 }

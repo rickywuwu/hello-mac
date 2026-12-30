@@ -1,39 +1,58 @@
 import AppKit
 import Foundation
 import HelloMacCore
-import UserNotifications
+@preconcurrency import UserNotifications
 
-/// 单一提醒调度器：进程运行期间按最近触发点检查，使用 UserNotifications 发本地通知
+/// 提醒调度器：使用系统本地通知按提醒时间精确排期，应用运行时展示横幅并播放提示音，退出后仍由系统按时送达
 @MainActor
 final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
     private let repository: Repository
     private var timer: Timer?
     private var isChecking = false
+    private var pendingCheck = false
     private var observers: [NSObjectProtocol] = []
     weak var appModel: AppModel?
 
-    init(repository: Repository) {
+    /// 调度器生成的提醒标识前缀（不触碰设置页的测试提醒标识）
+    private static let identifierPrefix = "hello-schedule-"
+    private static let maxScheduledRequests = 60
+    private static let scheduleDaysAhead = 30
+
+    init(repository: Repository, appModel: AppModel? = nil) {
         self.repository = repository
+        self.appModel = appModel
         super.init()
     }
 
     func start() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
-        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.checkReminders() }
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
+                    Task { @MainActor [weak self] in self?.reschedule() }
+                }
+            default:
+                Task { @MainActor [weak self] in self?.reschedule() }
+            }
+        }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.reschedule() }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         let wake = NotificationCenter.default.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.checkReminders() }
+            Task { @MainActor in self?.reschedule() }
         }
         let zone = NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.checkReminders() }
+            Task { @MainActor in self?.reschedule() }
         }
-        observers = [wake, zone]
-        checkReminders()
+        let active = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.reschedule() }
+        }
+        observers = [wake, zone, active]
+        reschedule()
     }
 
     deinit {
@@ -41,31 +60,49 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
+    /// 数据变更、权限变化或应用回到前台时重新同步系统通知排期
     func reschedule() {
         checkReminders()
     }
 
     func checkReminders() {
-        guard !isChecking else { return }
+        if isChecking {
+            pendingCheck = true
+            return
+        }
         isChecking = true
         Task { [weak self] in
             guard let self else { return }
             await self.runCheck(now: Date())
             self.isChecking = false
+            if self.pendingCheck {
+                self.pendingCheck = false
+                self.checkReminders()
+            }
         }
     }
 
     private func runCheck(now: Date) async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+
         let today = DateHelper.todayKey()
         let from = DateHelper.addDays(-1, to: today)
-        let to = DateHelper.addDays(7, to: today)
+        let to = DateHelper.addDays(Self.scheduleDaysAhead, to: today)
         guard let occurrences = try? await repository.calendarOccurrences(from: from, to: to) else { return }
+
+        struct Candidate {
+            let occurrence: ItemOccurrence
+            let reminderDate: Date
+            let identifier: String
+            let reminderKey: String
+        }
+
+        var candidates: [Candidate] = []
         for occurrence in occurrences {
-            guard let reminderDate = RecurrenceEngine.reminderDate(for: occurrence) else { continue }
-            guard reminderDate <= now else { continue }
-            let overdue = now.timeIntervalSince(reminderDate)
-            guard overdue <= 24 * 3600 else { continue }
             if occurrence.isTodo && occurrence.completed { continue }
+            guard let reminderDate = RecurrenceEngine.reminderDate(for: occurrence) else { continue }
             if occurrence.kind == .event {
                 let endMoment: Date?
                 if occurrence.allDay {
@@ -77,28 +114,122 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
             }
             let reminderKey = String(Int(reminderDate.timeIntervalSince1970))
             let type = occurrence.kind.rawValue
-            let hasReceipt = (try? await repository.hasReminderReceipt(itemType: type, itemId: occurrence.itemId, ruleVersion: occurrence.repeatVersion, occurrenceKey: occurrence.occurrenceDate, reminderAt: reminderKey)) ?? false
+            let identifier = "\(Self.identifierPrefix)\(type)-\(occurrence.itemId)-\(occurrence.repeatVersion)-\(occurrence.occurrenceDate)-\(reminderKey)"
+            candidates.append(Candidate(occurrence: occurrence, reminderDate: reminderDate, identifier: identifier, reminderKey: reminderKey))
+        }
+        candidates.sort { $0.reminderDate < $1.reminderDate }
+
+        let deliveredIDs = Set((await center.deliveredNotifications()).map(\.request.identifier))
+        var scheduled: [Candidate] = []
+        var immediate: [Candidate] = []
+
+        for candidate in candidates {
+            let occurrence = candidate.occurrence
+            let type = occurrence.kind.rawValue
+            if candidate.reminderDate > now.addingTimeInterval(1) {
+                if scheduled.count < Self.maxScheduledRequests {
+                    scheduled.append(candidate)
+                }
+                continue
+            }
+            // 已过期提醒仅在 24 小时内补发一次，避免历史事项反复打扰
+            guard now.timeIntervalSince(candidate.reminderDate) <= 24 * 3600 else { continue }
+            let hasReceipt = (try? await repository.hasReminderReceipt(
+                itemType: type,
+                itemId: occurrence.itemId,
+                ruleVersion: occurrence.repeatVersion,
+                occurrenceKey: occurrence.occurrenceDate,
+                reminderAt: candidate.reminderKey
+            )) ?? false
             if hasReceipt { continue }
-            let content = UNMutableNotificationContent()
-            content.title = occurrence.title
-            let timeText = occurrence.allDay ? "全天" : DateHelper.timeString(minutes: occurrence.startMinutes)
-            content.body = occurrence.isTodo ? "待办提醒 · \(timeText)" : "日程提醒 · \(timeText)"
-            content.sound = .default
+            if deliveredIDs.contains(candidate.identifier) {
+                try? await repository.recordReminderReceipt(
+                    itemType: type,
+                    itemId: occurrence.itemId,
+                    ruleVersion: occurrence.repeatVersion,
+                    occurrenceKey: occurrence.occurrenceDate,
+                    reminderAt: candidate.reminderKey
+                )
+                continue
+            }
+            if immediate.count < 5 {
+                immediate.append(candidate)
+            }
+        }
+
+        // 清理已删除/已修改事项的旧排期
+        let keepIDs = Set(scheduled.map(\.identifier)).union(immediate.map(\.identifier))
+        let pending = await center.pendingNotificationRequests()
+        let stale = pending
+            .map(\.identifier)
+            .filter { $0.hasPrefix(Self.identifierPrefix) && !keepIDs.contains($0) }
+        if !stale.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: stale)
+        }
+
+        for candidate in scheduled {
             let request = UNNotificationRequest(
-                identifier: "\(type)-\(occurrence.itemId)-\(occurrence.repeatVersion)-\(occurrence.occurrenceDate)-\(reminderKey)",
-                content: content,
-                trigger: nil
+                identifier: candidate.identifier,
+                content: makeContent(for: candidate.occurrence),
+                trigger: UNCalendarNotificationTrigger(
+                    dateMatching: calendarComponents(from: candidate.reminderDate),
+                    repeats: false
+                )
             )
             do {
-                try await UNUserNotificationCenter.current().add(request)
-                try? await repository.recordReminderReceipt(itemType: type, itemId: occurrence.itemId, ruleVersion: occurrence.repeatVersion, occurrenceKey: occurrence.occurrenceDate, reminderAt: reminderKey)
+                try await center.add(request)
+                try? await repository.recordReminderReceipt(
+                    itemType: candidate.occurrence.kind.rawValue,
+                    itemId: candidate.occurrence.itemId,
+                    ruleVersion: candidate.occurrence.repeatVersion,
+                    occurrenceKey: candidate.occurrence.occurrenceDate,
+                    reminderAt: candidate.reminderKey
+                )
             } catch {
-                // 通知权限被拒绝或系统拒绝时保持静默，设置页提供权限指引
+                // 权限被撤销或系统拒绝时保持静默，设置页提供权限状态与测试提醒入口
+            }
+        }
+
+        for candidate in immediate {
+            let request = UNNotificationRequest(
+                identifier: candidate.identifier,
+                content: makeContent(for: candidate.occurrence),
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+            )
+            do {
+                try await center.add(request)
+                try? await repository.recordReminderReceipt(
+                    itemType: candidate.occurrence.kind.rawValue,
+                    itemId: candidate.occurrence.itemId,
+                    ruleVersion: candidate.occurrence.repeatVersion,
+                    occurrenceKey: candidate.occurrence.occurrenceDate,
+                    reminderAt: candidate.reminderKey
+                )
+            } catch {
+                // 同上，保留回执未写入状态以便权限恢复后重试
             }
         }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+    private func calendarComponents(from date: Date) -> DateComponents {
+        var components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        components.calendar = Calendar.current
+        components.timeZone = TimeZone.current
+        return components
+    }
+
+    private func makeContent(for occurrence: ItemOccurrence) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = occurrence.title
+        let timeText = occurrence.allDay ? "全天" : DateHelper.timeString(minutes: occurrence.startMinutes)
+        content.subtitle = occurrence.isTodo ? "待办提醒 · \(timeText)" : "日程提醒 · \(timeText)"
+        let note = occurrence.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        content.body = note.isEmpty ? "点击返回 Hello 查看详情" : note
+        content.sound = .default
+        return content
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
     }
 }
