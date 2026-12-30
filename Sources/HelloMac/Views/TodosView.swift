@@ -92,6 +92,21 @@ struct TodosView: View {
             }
         }
         .background(helloCanvas)
+        .task {
+            if let pending = model.pendingTodoId {
+                model.pendingTodoId = nil
+                if let todo = model.todos.first(where: { $0.id == pending }) {
+                    sheetTarget = .editTodo(todo)
+                }
+            }
+        }
+        .onChange(of: model.pendingTodoId) { pending in
+            guard let pending else { return }
+            model.pendingTodoId = nil
+            if let todo = model.todos.first(where: { $0.id == pending }) {
+                sheetTarget = .editTodo(todo)
+            }
+        }
         .sheet(item: $sheetTarget) { target in
             CalendarEditorSheet(target: target, selectedDate: DateHelper.todayKey())
                 .environmentObject(model)

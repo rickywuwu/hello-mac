@@ -155,6 +155,42 @@ final class HelloMacTests: XCTestCase {
         XCTAssertEqual(finalCount, 1)
     }
 
+    func testQuickLinkEnabledAndV1Migration() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hello-mac-migrate-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dbURL = root.appendingPathComponent("Hello.sqlite3")
+        do {
+            let old = try SQLiteConnection(url: dbURL)
+            try old.execScript("""
+            CREATE TABLE quick_links (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                group_name TEXT NOT NULL DEFAULT '',
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                last_opened_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            """)
+            try old.execute("INSERT INTO quick_links(id, name, url, group_name, sort_order, created_at, updated_at) VALUES ('old', 'Old', 'https://example.com', 'G', 1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');")
+            try old.setUserVersion(1)
+        }
+        let database = try Database(url: dbURL)
+        let repo = Repository(database: database)
+        let version = try database.sync { try $0.userVersion() }
+        XCTAssertEqual(version, 2)
+        let oldLinks = try await repo.listQuickLinks()
+        XCTAssertEqual(oldLinks.first?.enabled, true)
+        var link = try await repo.saveQuickLink(QuickLink(name: "New", url: "https://example.org", group: "G"))
+        XCTAssertTrue(link.enabled)
+        link.enabled = false
+        _ = try await repo.saveQuickLink(link)
+        let listed = try await repo.listQuickLinks()
+        XCTAssertEqual(listed.first(where: { $0.id == link.id })?.enabled, false)
+    }
+
     func testQuickLinksAndBackupRestore() async throws {
         let (repo, root) = try makeRepository()
         defer { try? FileManager.default.removeItem(at: root) }

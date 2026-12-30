@@ -34,6 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.onDataChanged = { [weak scheduler] in
                 scheduler?.reschedule()
             }
+            model.onOpenMainWindow = { [weak self] in
+                self?.showMainWindow()
+            }
             model.hotKeyUpdater = { [weak self] shortcut in
                 self?.registerHotKey(shortcut) ?? false
             }
@@ -48,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 await model.bootstrap()
                 _ = registerHotKey(model.quickLinkHotkey)
                 scheduler.start()
+                if ProcessInfo.processInfo.environment["HELLO_OPEN_QUICK_PANEL"] == "1" {
+                    quickLinkPanel?.show()
+                }
             }
         } catch {
             let alert = NSAlert()

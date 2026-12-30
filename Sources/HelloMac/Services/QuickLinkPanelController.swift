@@ -2,160 +2,415 @@ import AppKit
 import HelloMacCore
 import SwiftUI
 
+enum QuickResultKind {
+    case website
+    case category
+    case log
+    case todo
+    case note
+}
+
+enum QuickResultAction {
+    case openLink(QuickLink)
+    case launchGroup(String)
+    case openLog(String)
+    case openTodo(String)
+    case openNote(String)
+}
+
+struct QuickResult: Identifiable {
+    let id: String
+    let kind: QuickResultKind
+    let title: String
+    let subtitle: String
+    let symbol: String
+    let action: QuickResultAction
+}
+
 @MainActor
 final class QuickLinkPanelModel: ObservableObject {
-    @Published var links: [QuickLink] = []
     @Published var query: String = ""
+    @Published var results: [QuickResult] = []
     @Published var selectedIndex: Int = 0
 
-    var filtered: [QuickLink] {
-        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let base = links.filter { link in
-            if keyword.isEmpty { return true }
-            let host = URL(string: link.url)?.host?.lowercased() ?? ""
-            return link.name.lowercased().contains(keyword)
-                || link.group.lowercased().contains(keyword)
-                || host.contains(keyword)
-                || link.url.lowercased().contains(keyword)
+    weak var appModel: AppModel?
+    private var searchTask: Task<Void, Never>?
+    private var searchToken = 0
+
+    func load() async {
+        await rebuild()
+    }
+
+    func scheduleSearch() {
+        searchTask?.cancel()
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.rebuild()
         }
-        return base.sorted { a, b in
+    }
+
+    func rebuild() async {
+        guard let appModel else { return }
+        searchToken += 1
+        let token = searchToken
+        let raw = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyword = raw.lowercased()
+
+        let links = (try? await appModel.repository.listQuickLinks()) ?? appModel.quickLinks
+        let logs = (try? await appModel.repository.listLogs()) ?? appModel.logs
+        let todos = (try? await appModel.repository.listTodos()) ?? appModel.todos
+        var notes: [NoteSummary] = []
+        if !raw.isEmpty {
+            notes = (try? await appModel.repository.listNotes(query: raw, limit: 5, offset: 0)) ?? []
+        }
+        guard token == searchToken else { return }
+
+        var next: [QuickResult] = []
+        let enabledLinks = links.filter(\.enabled)
+
+        func matches(_ text: String) -> Bool {
+            keyword.isEmpty || text.lowercased().contains(keyword)
+        }
+
+        let filteredLinks = enabledLinks.filter { link in
+            let host = URL(string: link.url)?.host ?? ""
+            return matches(link.name) || matches(link.url) || matches(link.group) || matches(host)
+        }
+        let sortedLinks = filteredLinks.sorted { a, b in
             let ao = a.lastOpenedAt ?? "", bo = b.lastOpenedAt ?? ""
             if ao != bo { return ao > bo }
-            if a.group != b.group { return a.group.localizedCompare(b.group) == .orderedAscending }
+            if a.group != b.group { return a.group.localizedCaseInsensitiveCompare(b.group) == .orderedAscending }
             if a.sortOrder != b.sortOrder { return a.sortOrder < b.sortOrder }
             return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
+        for link in sortedLinks.prefix(24) {
+            next.append(
+                QuickResult(
+                    id: "link-\(link.id)",
+                    kind: .website,
+                    title: link.name,
+                    subtitle: URL(string: link.url)?.host ?? link.url,
+                    symbol: "globe",
+                    action: .openLink(link)
+                )
+            )
+        }
+
+        let groups = Set(links.map(\.group).filter { !$0.isEmpty }).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        for group in groups where appModel.categoryLaunchGroups.contains(group) && matches(group) {
+            let count = links.filter { $0.group == group && $0.enabled }.count
+            next.append(
+                QuickResult(
+                    id: "group-\(group)",
+                    kind: .category,
+                    title: "分类启动 · \(group)",
+                    subtitle: "一键打开 \(count) 个已启用网页",
+                    symbol: "square.stack.3d.up",
+                    action: .launchGroup(group)
+                )
+            )
+        }
+
+        if !raw.isEmpty {
+            for log in logs.filter({ matches($0.date) || matches($0.content) }).prefix(5) {
+                let snippet = log.content.replacingOccurrences(of: "\n", with: " ")
+                next.append(
+                    QuickResult(
+                        id: "log-\(log.date)",
+                        kind: .log,
+                        title: DateHelper.displayDate(log.date),
+                        subtitle: snippet.isEmpty ? "工作日志" : String(snippet.prefix(48)),
+                        symbol: "text.book.closed",
+                        action: .openLog(log.date)
+                    )
+                )
+            }
+            for todo in todos.filter({ matches($0.title) || matches($0.notes) }).prefix(5) {
+                var subtitleParts: [String] = [todo.priority.fullLabel]
+                if todo.importance != .normal { subtitleParts.append(todo.importance.label) }
+                if let due = todo.dueDate {
+                    subtitleParts.append("截止 \(DateHelper.displayDateTime(due, minutes: todo.dueMinutes))")
+                }
+                if todo.completed { subtitleParts.append("已完成") }
+                next.append(
+                    QuickResult(
+                        id: "todo-\(todo.id)",
+                        kind: .todo,
+                        title: todo.title,
+                        subtitle: subtitleParts.joined(separator: " · "),
+                        symbol: "checkmark.circle",
+                        action: .openTodo(todo.id)
+                    )
+                )
+            }
+            for note in notes {
+                next.append(
+                    QuickResult(
+                        id: "note-\(note.id)",
+                        kind: .note,
+                        title: note.displayTitle,
+                        subtitle: note.summary.isEmpty ? "工作笔记" : note.summary,
+                        symbol: "note.text",
+                        action: .openNote(note.id)
+                    )
+                )
+            }
+        }
+
+        results = next
+        if selectedIndex >= results.count {
+            selectedIndex = max(0, results.count - 1)
         }
     }
 
     func moveSelection(_ delta: Int) {
-        let count = filtered.count
-        guard count > 0 else {
+        guard !results.isEmpty else {
             selectedIndex = 0
             return
         }
-        selectedIndex = max(0, min(count - 1, selectedIndex + delta))
+        selectedIndex = max(0, min(results.count - 1, selectedIndex + delta))
     }
 
-    func selectedLink() -> QuickLink? {
-        let list = filtered
-        guard !list.isEmpty else { return nil }
-        let index = max(0, min(list.count - 1, selectedIndex))
-        return list[index]
+    func selectedResult() -> QuickResult? {
+        guard !results.isEmpty else { return nil }
+        let index = max(0, min(results.count - 1, selectedIndex))
+        return results[index]
     }
-}
 
-private final class QuickLinkSearchField: NSTextField {
-    override func doCommand(by selector: Selector) {
-        // 交给面板的本地键盘监听处理 Esc/回车/上下键
-        switch selector {
-        case #selector(NSResponder.cancelOperation(_:)), #selector(NSResponder.insertNewline(_:)):
-            return
-        default:
-            super.doCommand(by: selector)
-        }
+    func index(of result: QuickResult) -> Int {
+        results.firstIndex(where: { $0.id == result.id }) ?? 0
     }
 }
 
 struct QuickLinkPanelView: View {
     @ObservedObject var model: QuickLinkPanelModel
-    let onOpen: (QuickLink) -> Void
+    let onActivate: (QuickResult) -> Void
     let onCancel: () -> Void
     @FocusState private var searchFocused: Bool
+
+    private var gridResults: [QuickResult] {
+        model.results.filter { $0.kind == .website || $0.kind == .category }
+    }
+
+    private var listResults: [QuickResult] {
+        model.results.filter { $0.kind == .log || $0.kind == .todo || $0.kind == .note }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("搜索名称、分组或主机名…", text: $model.query)
-                    .textFieldStyle(.plain)
                     .font(.system(size: 16))
+                    .foregroundStyle(helloSecondary)
+                TextField("搜索日志、待办、笔记、网站…", text: $model.query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18))
                     .focused($searchFocused)
                     .onSubmit {
-                        if let link = model.selectedLink() { onOpen(link) }
+                        if let result = model.selectedResult() { onActivate(result) }
                     }
+                if !model.query.isEmpty {
+                    Button {
+                        model.query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(helloSecondary.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text("快速打开")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(helloAccent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(helloAccentSoft, in: Capsule())
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 18)
+            .frame(height: 58)
+            Rectangle().fill(helloBorder).frame(height: 1)
 
-            Divider()
-
-            if model.filtered.isEmpty {
+            if model.results.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "link.badge.plus").font(.system(size: 28)).foregroundStyle(.secondary)
-                    Text(model.links.isEmpty ? "还没有快捷链接，请先在快捷链接页添加。" : "没有匹配的快捷链接")
-                        .foregroundStyle(.secondary)
-                        .font(.system(size: 13))
+                    Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(helloSecondary)
+                    Text(model.query.isEmpty ? "没有已启用的网页快开" : "没有找到匹配结果")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(helloText)
+                    Text(model.query.isEmpty ? "在「快速打开」页面添加并启用网站。" : "试试搜索日志、待办、笔记或网站名称。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(helloSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(Array(model.filtered.enumerated()), id: \.element.id) { index, link in
-                                Button {
-                                    onOpen(link)
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "link")
-                                            .foregroundStyle(index == model.selectedIndex ? Color.accentColor : .secondary)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(link.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                            Text(URL(string: link.url)?.host ?? link.url)
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                        if !link.group.isEmpty {
-                                            Text(link.group)
-                                                .font(.system(size: 11))
-                                                .foregroundStyle(.secondary)
-                                                .padding(.horizontal, 6)
-                                                .padding(.vertical, 2)
-                                                .background(Color.secondary.opacity(0.12), in: Capsule())
-                                        }
+                        VStack(alignment: .leading, spacing: 14) {
+                            if !gridResults.isEmpty {
+                                sectionTitle(model.query.isEmpty ? "网页快开" : "网站与分类")
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 94), spacing: 8)], spacing: 8) {
+                                    ForEach(gridResults) { result in
+                                        resultTile(result)
                                     }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 8)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 8)
-                                            .fill(index == model.selectedIndex ? Color.accentColor.opacity(0.15) : Color.clear)
-                                    )
-                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
-                                .id(link.id)
+                            }
+                            if !listResults.isEmpty {
+                                sectionTitle("搜索结果")
+                                VStack(spacing: 3) {
+                                    ForEach(listResults) { result in
+                                        resultRow(result)
+                                    }
+                                }
                             }
                         }
-                        .padding(8)
+                        .padding(14)
                     }
                     .onChange(of: model.selectedIndex) { newValue in
-                        let list = model.filtered
-                        if newValue >= 0, newValue < list.count {
-                            withAnimation(.easeInOut(duration: 0.12)) {
-                                proxy.scrollTo(list[newValue].id, anchor: .center)
-                            }
+                        guard newValue >= 0, newValue < model.results.count else { return }
+                        withAnimation(.easeInOut(duration: 0.12)) {
+                            proxy.scrollTo(model.results[newValue].id, anchor: .center)
                         }
                     }
                 }
             }
 
-            Divider()
-            HStack(spacing: 12) {
-                Text("↑↓ 选择 · ↩ 打开 · Esc 取消").font(.system(size: 11)).foregroundStyle(.secondary)
+            Rectangle().fill(helloBorder).frame(height: 1)
+            HStack(spacing: 10) {
+                Text("↑↓ 选择 · ↩ 打开 · Esc 取消")
+                    .font(.system(size: 11))
+                    .foregroundStyle(helloSecondary)
                 Spacer()
-                Text("Hello 快捷链接").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("\(model.results.count) 项结果")
+                    .font(.system(size: 11))
+                    .foregroundStyle(helloSecondary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .frame(height: 34)
         }
-        .frame(width: 620, height: 420)
-        .background(.regularMaterial)
+        .frame(width: 740, height: 540)
+        .background(helloSurface)
         .onAppear {
             searchFocused = true
             model.selectedIndex = 0
         }
+        .onChange(of: model.query) { _ in
+            model.selectedIndex = 0
+            model.scheduleSearch()
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(helloSecondary)
+            .padding(.horizontal, 2)
+    }
+
+    private func resultTile(_ result: QuickResult) -> some View {
+        let selected = model.index(of: result) == model.selectedIndex
+        let titleColor = selected ? helloAccent : helloText
+        let iconBackground: Color
+        switch result.kind {
+        case .category: iconBackground = helloAccent
+        default: iconBackground = tileColor(for: result.title)
+        }
+        return Button {
+            onActivate(result)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(iconBackground)
+                    Image(systemName: result.kind == .category ? result.symbol : "globe")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(.white)
+                }
+                .frame(width: 38, height: 38)
+                Text(result.title)
+                    .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(titleColor)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(selected ? helloAccentSoft : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9)
+                    .stroke(selected ? helloAccent.opacity(0.35) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(result.id)
+        .help("\(result.title) — \(result.subtitle)")
+    }
+
+    private func resultRow(_ result: QuickResult) -> some View {
+        let selected = model.index(of: result) == model.selectedIndex
+        let kindLabel: String
+        let color: Color
+        switch result.kind {
+        case .log:
+            kindLabel = "日志"; color = .orange
+        case .todo:
+            kindLabel = "待办"; color = helloAccent
+        default:
+            kindLabel = "笔记"; color = .green
+        }
+        return Button {
+            onActivate(result)
+        } label: {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8).fill(color.opacity(0.14))
+                    Image(systemName: result.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(color)
+                }
+                .frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(selected ? helloAccent : helloText)
+                        .lineLimit(1)
+                    Text(result.subtitle)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(helloSecondary)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text(kindLabel)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(helloSecondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(helloSidebar, in: Capsule())
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(selected ? helloAccentSoft : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(result.id)
+    }
+
+    private func tileColor(for text: String) -> Color {
+        let palette: [Color] = [
+            Color(red: 0.2, green: 0.44, blue: 1.0),
+            Color(red: 0.0, green: 0.72, blue: 0.42),
+            Color(red: 0.48, green: 0.38, blue: 1.0),
+            Color(red: 1.0, green: 0.49, blue: 0.0),
+            Color(red: 0.96, green: 0.29, blue: 0.27),
+            Color(red: 0.08, green: 0.79, blue: 0.79),
+        ]
+        let sum = text.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
+        return palette[sum % palette.count]
     }
 }
 
@@ -174,10 +429,11 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
 
     init(appModel: AppModel) {
         self.appModel = appModel
-        let rect = NSRect(x: 0, y: 0, width: 620, height: 420)
+        let rect = NSRect(x: 0, y: 0, width: 740, height: 540)
         panel = QuickLinkPanel(contentRect: rect, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
-        panel.title = "快捷链接"
+        model.appModel = appModel
+        panel.title = "快速打开"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true
@@ -189,7 +445,7 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         let root = QuickLinkPanelView(
             model: model,
-            onOpen: { [weak self] link in self?.open(link) },
+            onActivate: { [weak self] result in self?.activate(result) },
             onCancel: { [weak self] in self?.cancel() }
         )
         panel.contentView = NSHostingView(rootView: root)
@@ -205,15 +461,11 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
 
     func show() {
         previousApp = NSWorkspace.shared.frontmostApplication
+        model.query = ProcessInfo.processInfo.environment["HELLO_QUICK_QUERY"] ?? ""
+        model.selectedIndex = 0
         Task { [weak self] in
             guard let self else { return }
-            do {
-                self.model.links = try await self.appModel.repository.listQuickLinks()
-            } catch {
-                self.model.links = []
-            }
-            self.model.query = ""
-            self.model.selectedIndex = 0
+            await self.model.load()
             self.panel.center()
             if let screen = NSScreen.main {
                 let frame = screen.visibleFrame
@@ -236,14 +488,25 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
         previousApp?.activate(options: [.activateIgnoringOtherApps])
     }
 
-    private func open(_ link: QuickLink) {
+    private func activate(_ result: QuickResult) {
         hide()
         Task { [weak self] in
             guard let self else { return }
-            do {
-                try await self.appModel.openQuickLink(link)
-            } catch {
-                self.appModel.showToast(error.localizedDescription)
+            switch result.action {
+            case .openLink(let link):
+                do {
+                    try await self.appModel.openQuickLink(link)
+                } catch {
+                    self.appModel.showToast(error.localizedDescription)
+                }
+            case .launchGroup(let group):
+                await self.appModel.openQuickLinkGroup(group)
+            case .openLog(let date):
+                self.appModel.openLogFromQuickSearch(date: date)
+            case .openTodo(let id):
+                self.appModel.openTodoFromQuickSearch(id: id)
+            case .openNote(let id):
+                self.appModel.openNoteFromQuickSearch(id: id)
             }
         }
     }
@@ -257,8 +520,8 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
                 self.cancel()
                 return nil
             case 36, 76: // Return / Enter
-                if let link = self.model.selectedLink() {
-                    self.open(link)
+                if let result = self.model.selectedResult() {
+                    self.activate(result)
                     return nil
                 }
             case 126: // Up

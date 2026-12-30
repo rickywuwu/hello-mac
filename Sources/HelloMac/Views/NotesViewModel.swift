@@ -139,6 +139,31 @@ final class NotesViewModel: ObservableObject {
         }
     }
 
+    func openNote(id: String) async {
+        guard await flushAll() else { return }
+        do {
+            guard let detail = try await model.repository.getNote(id: id) else {
+                errorMessage = "笔记不存在或已被删除"
+                return
+            }
+            if selectedNote?.summary.id == id { return }
+            query = ""
+            folderFilter = .all
+            selectedTagId = nil
+            await refreshNotes()
+            selectedNote = detail
+            title = detail.summary.title
+            selectedFolderId = detail.summary.folderId
+            selectedTagIds = Set(detail.summary.tags.map(\.id))
+            conflictMessage = nil
+            saveStatus = "已打开"
+            saveState = "saved"
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func createNote() async {
         guard await flushAll() else { return }
         let folderId: String?

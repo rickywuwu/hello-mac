@@ -576,13 +576,14 @@ public final class Repository: @unchecked Sendable {
     private func mapQuickLink(_ row: SQLRow) -> QuickLink {
         QuickLink(
             id: row.text(0), name: row.text(1), url: row.text(2), group: row.text(3),
-            sortOrder: row.int(4), lastOpenedAt: row.optionalText(5), createdAt: row.text(6), updatedAt: row.text(7)
+            sortOrder: row.int(4), lastOpenedAt: row.optionalText(5), createdAt: row.text(6), updatedAt: row.text(7),
+            enabled: row.int(8) != 0
         )
     }
 
     public func listQuickLinks() async throws -> [QuickLink] {
         try await database.async { db in
-            try db.query("SELECT id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at FROM quick_links ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE;") { row in
+            try db.query("SELECT id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled FROM quick_links ORDER BY group_name COLLATE NOCASE, sort_order, name COLLATE NOCASE;") { row in
                 self.mapQuickLink(row)
             }
         }
@@ -608,14 +609,16 @@ public final class Repository: @unchecked Sendable {
                 next.sortOrder = order
             }
             try db.execute("""
-            INSERT INTO quick_links(id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO quick_links(id, name, url, group_name, sort_order, last_opened_at, created_at, updated_at, enabled)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               name = excluded.name, url = excluded.url, group_name = excluded.group_name,
-              sort_order = excluded.sort_order, last_opened_at = excluded.last_opened_at, updated_at = excluded.updated_at;
+              sort_order = excluded.sort_order, last_opened_at = excluded.last_opened_at,
+              updated_at = excluded.updated_at, enabled = excluded.enabled;
             """, [
                 .text(next.id), .text(next.name), .text(next.url), .text(next.group), .int(next.sortOrder),
-                next.lastOpenedAt.map { .text($0) } ?? .null, .text(next.createdAt), .text(next.updatedAt)
+                next.lastOpenedAt.map { .text($0) } ?? .null, .text(next.createdAt), .text(next.updatedAt),
+                .int(next.enabled ? 1 : 0)
             ])
             return next
         }

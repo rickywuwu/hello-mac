@@ -273,7 +273,7 @@ public final class Database {
         }
     }
 
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 }
 
 extension SQLiteConnection {
@@ -399,7 +399,8 @@ extension SQLiteConnection {
                     sort_order INTEGER NOT NULL DEFAULT 0,
                     last_opened_at TEXT,
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1
                 );
                 CREATE INDEX IF NOT EXISTS idx_quick_links_sort ON quick_links(group_name, sort_order);
                 CREATE TABLE IF NOT EXISTS settings (
@@ -414,6 +415,12 @@ extension SQLiteConnection {
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("backupDirectory"), .text(defaultBackupDirectory())])
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("createdAt"), .text(now)])
                 try setUserVersion(Database.currentVersion)
+            }
+        } else if version == 1 {
+            // v2：网页快开支持启用/停用与分类启动
+            try transaction {
+                try execute("ALTER TABLE quick_links ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;")
+                try setUserVersion(2)
             }
         }
     }

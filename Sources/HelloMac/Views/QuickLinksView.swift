@@ -4,80 +4,56 @@ import SwiftUI
 struct QuickLinksView: View {
     @EnvironmentObject var model: AppModel
     @State private var query = ""
+    @State private var selectedCategory = "__all__"
     @State private var editingLink: QuickLink?
     @State private var isCreating = false
     @State private var deleteTarget: QuickLink?
     @State private var errorMessage: String?
 
-    private var filtered: [QuickLink] {
-        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !keyword.isEmpty else { return model.quickLinks }
-        return model.quickLinks.filter { link in
-            let host = URL(string: link.url)?.host?.lowercased() ?? ""
-            return link.name.lowercased().contains(keyword) || link.group.lowercased().contains(keyword) || host.contains(keyword)
-        }
+    private let allKey = "__all__"
+    private let ungroupedKey = "__ungrouped__"
+
+    private var groups: [String] {
+        Array(Set(model.quickLinks.map(\.group).filter { !$0.isEmpty }))
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
-    private var groups: [(name: String, links: [QuickLink])] {
-        let grouped = Dictionary(grouping: filtered) { $0.group.isEmpty ? "未分组" : $0.group }
-        return grouped.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }.map { key in
-            (key, grouped[key] ?? [])
+    private var selectedGroupName: String? {
+        if selectedCategory == allKey || selectedCategory == ungroupedKey { return nil }
+        return groups.contains(selectedCategory) ? selectedCategory : nil
+    }
+
+    private var filtered: [QuickLink] {
+        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return model.quickLinks.filter { link in
+            let categoryMatch: Bool
+            switch selectedCategory {
+            case allKey: categoryMatch = true
+            case ungroupedKey: categoryMatch = link.group.isEmpty
+            default: categoryMatch = link.group == selectedCategory
+            }
+            guard categoryMatch else { return false }
+            guard !keyword.isEmpty else { return true }
+            let host = URL(string: link.url)?.host?.lowercased() ?? ""
+            return link.name.lowercased().contains(keyword)
+                || link.url.lowercased().contains(keyword)
+                || link.group.lowercased().contains(keyword)
+                || host.contains(keyword)
         }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("搜索名称、分组或主机名…", text: $query)
-                        .textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(helloCanvas))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
-                .frame(maxWidth: 360)
-                Spacer()
-                Text("全局快捷键 \(HotKeyOption.option(for: model.quickLinkHotkey).label)")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                Button {
-                    isCreating = true
-                } label: {
-                    Label("新建链接", systemImage: "plus").font(.system(size: 12.5))
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(helloAccent)
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-            .background(helloSurface)
-            .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
-
-            if filtered.isEmpty {
-                EmptyStateView(icon: "link", title: "还没有快捷链接", message: "添加常用网址，按 \(HotKeyOption.option(for: model.quickLinkHotkey).label) 可在任意应用里快速打开。")
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        ForEach(groups, id: \.name) { group in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(group.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                ForEach(group.links) { link in
-                                    row(link)
-                                }
-                            }
-                        }
-                    }
-                    .padding(20)
-                }
+        HStack(spacing: 0) {
+            categorySidebar
+            VStack(spacing: 0) {
+                topBar
+                content
+                bottomBar
             }
         }
         .background(helloCanvas)
         .sheet(isPresented: $isCreating) {
-            QuickLinkEditorSheet(link: nil) { link in
+            QuickLinkEditorSheet(link: nil, defaultGroup: selectedGroupName ?? "") { link in
                 Task {
                     do { _ = try await model.saveQuickLink(link) }
                     catch { errorMessage = error.localizedDescription }
@@ -94,7 +70,7 @@ struct QuickLinksView: View {
             }
             .environmentObject(model)
         }
-        .alert("删除快捷链接", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), presenting: deleteTarget) { link in
+        .alert("删除网页快开", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }), presenting: deleteTarget) { link in
             Button("取消", role: .cancel) { deleteTarget = nil }
             Button("删除", role: .destructive) {
                 Task {
@@ -110,40 +86,271 @@ struct QuickLinksView: View {
         } message: { Text(errorMessage ?? "") }
     }
 
+    private var categorySidebar: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "bolt.horizontal.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloAccent)
+                Text("网页快开")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(helloText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("自定义")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(helloSecondary)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 4)
+                    categoryRow(title: "全部网站", icon: "square.grid.2x2", key: allKey, count: model.quickLinks.count)
+                    categoryRow(title: "未分组", icon: "tray", key: ungroupedKey, count: model.quickLinks.filter { $0.group.isEmpty }.count)
+                    ForEach(groups, id: \.self) { group in
+                        categoryRow(
+                            title: group,
+                            icon: "folder",
+                            key: group,
+                            count: model.quickLinks.filter { $0.group == group }.count
+                        )
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 12)
+            }
+        }
+        .frame(width: 196)
+        .background(helloSidebar)
+        .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
+    }
+
+    private func categoryRow(title: String, icon: String, key: String, count: Int) -> some View {
+        let active = selectedCategory == key
+        return Button {
+            selectedCategory = key
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                    .foregroundStyle(active ? helloAccent : helloSecondary)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? helloAccent : helloText)
+                    .lineLimit(1)
+                Spacer()
+                Text("\(count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(helloSecondary)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 7).fill(active ? helloAccentSoft : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 12))
+                    .foregroundStyle(helloSecondary)
+                TextField("查找网页…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+            .frame(maxWidth: 360)
+            Spacer()
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass")
+                Text("全局快速打开 \(HotKeyOption.option(for: model.quickLinkHotkey).label) · 可搜索日志、待办、笔记、网站")
+            }
+            .font(.system(size: 11.5))
+            .foregroundStyle(helloSecondary)
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 54)
+        .background(helloSurface)
+        .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if filtered.isEmpty {
+            EmptyStateView(
+                icon: "bolt.horizontal",
+                title: query.isEmpty ? "还没有网页快开" : "没有匹配的网页",
+                message: "点击右下角「新增网页快开」添加常用网址，支持分类、启用开关与分类一键启动。"
+            )
+            .background(helloCanvas)
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(filtered.enumerated()), id: \.element.id) { index, link in
+                        row(link)
+                        if index < filtered.count - 1 {
+                            Rectangle().fill(helloBorder).frame(height: 1).padding(.leading, 62)
+                        }
+                    }
+                }
+                .background(helloSurface, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
+                .padding(18)
+            }
+            .background(helloCanvas)
+        }
+    }
+
     private func row(_ link: QuickLink) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "link.circle.fill").font(.system(size: 18)).foregroundStyle(helloAccent)
+            ZStack {
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(iconColor(for: link.name))
+                Image(systemName: "globe")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 34, height: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(link.name).font(.system(size: 13.5, weight: .medium))
-                Text(link.url).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(link.name)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(helloText)
+                        .lineLimit(1)
+                    if !link.group.isEmpty {
+                        Text(link.group)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(helloSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(helloSidebar, in: Capsule())
+                    }
+                }
+                Text(link.url)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(helloSecondary)
+                    .lineLimit(1)
             }
-            Spacer()
+            Spacer(minLength: 12)
             if let opened = link.lastOpenedAt, !opened.isEmpty {
-                Text("最近 \(DateHelper.relativeTime(opened))").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text("最近 \(DateHelper.relativeTime(opened))")
+                    .font(.system(size: 11))
+                    .foregroundStyle(helloSecondary)
             }
-            Button("打开") {
+            Menu {
+                Button("打开") {
+                    Task {
+                        do { try await model.openQuickLink(link) }
+                        catch { errorMessage = error.localizedDescription }
+                    }
+                }
+                Button("复制网址") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(link.url, forType: .string)
+                    model.showToast("网址已复制")
+                }
+                Button("编辑") {
+                    editingLink = link
+                }
+                Divider()
+                Button("删除", role: .destructive) {
+                    deleteTarget = link
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 13))
+                    .foregroundStyle(helloSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+
+            Toggle("", isOn: Binding(get: { link.enabled }, set: { value in
+                var updated = link
+                updated.enabled = value
                 Task {
-                    do { try await model.openQuickLink(link) }
+                    do { _ = try await model.saveQuickLink(updated) }
                     catch { errorMessage = error.localizedDescription }
                 }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            Button {
-                editingLink = link
-            } label: { Image(systemName: "square.and.pencil") }
-            .buttonStyle(.borderless)
-            .help("编辑")
-            Button {
-                deleteTarget = link
-            } label: { Image(systemName: "trash") }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .help("删除")
+            }))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            Text(link.enabled ? "启用" : "停用")
+                .font(.system(size: 11.5))
+                .foregroundStyle(link.enabled ? helloText : helloSecondary)
+                .frame(width: 30, alignment: .leading)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(helloSurface))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Toggle(isOn: Binding(
+                get: {
+                    guard let group = selectedGroupName else { return false }
+                    return model.categoryLaunchGroups.contains(group)
+                },
+                set: { value in
+                    guard let group = selectedGroupName else { return }
+                    Task { await model.setCategoryLaunch(group: group, enabled: value) }
+                }
+            )) {
+                Text("开启分类启动（一键打开该分类下的所有网页）")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(selectedGroupName == nil ? helloSecondary : helloText)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(selectedGroupName == nil)
+
+            if let group = selectedGroupName, !model.categoryLaunchGroups.contains(group) {
+                Text("在快速打开中搜索「\(group)」即可看到分类启动")
+                    .font(.system(size: 11))
+                    .foregroundStyle(helloSecondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                isCreating = true
+            } label: {
+                Label("新增网页快开", systemImage: "plus")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(helloAccent, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 56)
+        .background(helloSurface)
+        .overlay(alignment: .top) { Rectangle().fill(helloBorder).frame(height: 1) }
+    }
+
+    private func iconColor(for name: String) -> Color {
+        let palette: [Color] = [
+            Color(red: 0.2, green: 0.44, blue: 1.0),
+            Color(red: 0.0, green: 0.72, blue: 0.42),
+            Color(red: 0.48, green: 0.38, blue: 1.0),
+            Color(red: 1.0, green: 0.49, blue: 0.0),
+            Color(red: 0.96, green: 0.29, blue: 0.27),
+            Color(red: 0.08, green: 0.79, blue: 0.79),
+        ]
+        let sum = name.unicodeScalars.reduce(0) { ($0 + Int($1.value)) % 997 }
+        return palette[sum % palette.count]
     }
 }
 
@@ -151,6 +358,7 @@ struct QuickLinkEditorSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let link: QuickLink?
+    var defaultGroup: String = ""
     let onSave: (QuickLink) -> Void
     @State private var name = ""
     @State private var urlString = ""
@@ -160,10 +368,10 @@ struct QuickLinkEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(link == nil ? "新建快捷链接" : "编辑快捷链接").font(.system(size: 16, weight: .semibold))
+            Text(link == nil ? "新增网页快开" : "编辑网页快开").font(.system(size: 16, weight: .semibold))
             TextField("名称（可选，默认取主机名）", text: $name).textFieldStyle(.roundedBorder)
             TextField("https://example.com", text: $urlString).textFieldStyle(.roundedBorder)
-            TextField("分组（可选）", text: $group).textFieldStyle(.roundedBorder)
+            TextField("分类（可选，例如：开发工具）", text: $group).textFieldStyle(.roundedBorder)
             if !errorText.isEmpty {
                 Text(errorText).font(.system(size: 12)).foregroundStyle(.red)
             }
@@ -196,6 +404,8 @@ struct QuickLinkEditorSheet: View {
                 name = link.name
                 urlString = link.url
                 group = link.group
+            } else {
+                group = defaultGroup
             }
         }
     }

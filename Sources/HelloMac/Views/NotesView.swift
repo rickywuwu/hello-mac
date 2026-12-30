@@ -34,6 +34,10 @@ struct NotesView: View {
                 model.flushActiveEditor = { [weak vm] in await vm?.flushAll() ?? true }
                 vm.applyTheme()
                 await vm.bootstrapIfNeeded()
+                if let pending = model.pendingNoteId {
+                    model.pendingNoteId = nil
+                    await vm.openNote(id: pending)
+                }
             }
             .onDisappear {
                 model.flushActiveEditor = nil
@@ -41,6 +45,11 @@ struct NotesView: View {
             .onChange(of: vm.query) { _ in vm.scheduleSearch() }
             .onChange(of: model.dataVersion) { _ in Task { await vm.reloadAfterDataChange() } }
             .onChange(of: model.themeMode) { _ in vm.applyTheme() }
+            .onChange(of: model.pendingNoteId) { pending in
+                guard let pending else { return }
+                model.pendingNoteId = nil
+                Task { await vm.openNote(id: pending) }
+            }
     }
 
     private var sheetView: some View {

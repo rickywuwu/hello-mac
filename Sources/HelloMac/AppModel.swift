@@ -18,7 +18,7 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .calendar: return "日历"
         case .notes: return "工作笔记"
         case .todos: return "待办"
-        case .quickLinks: return "快捷链接"
+        case .quickLinks: return "快速打开"
         }
     }
 
@@ -28,7 +28,7 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .notes: return "note.text"
         case .todos: return "checklist"
-        case .quickLinks: return "link"
+        case .quickLinks: return "bolt.horizontal"
         }
     }
 }
@@ -52,7 +52,10 @@ final class AppModel: ObservableObject {
     @Published var todoCompletions: [String: Set<String>] = [:]
     @Published var events: [CalendarEvent] = []
     @Published var quickLinks: [QuickLink] = []
+    @Published var categoryLaunchGroups: Set<String> = []
     @Published var dataVersion: Int = 0
+    @Published var pendingNoteId: String?
+    @Published var pendingTodoId: String?
 
     @Published var selectedLogDate: String = DateHelper.todayKey()
     @Published var toastMessage: String?
@@ -62,6 +65,8 @@ final class AppModel: ObservableObject {
     var flushActiveEditor: (() async -> Bool)?
     /// 全局快捷键更新回调
     var hotKeyUpdater: ((String) -> Bool)?
+    /// 快速打开选中日志/待办/笔记时唤起主窗口
+    var onOpenMainWindow: (() -> Void)?
     /// 数据变更后通知提醒调度器重算
     var onDataChanged: (() -> Void)?
 
@@ -117,6 +122,12 @@ final class AppModel: ObservableObject {
             displayName = settings["displayName"] ?? ""
             quickLinkHotkey = settings["quickLinkHotkey"] ?? "cmd+shift+k"
             backupDirectory = settings["backupDirectory"] ?? defaultBackupDirectory()
+            let launchRaw = settings["quickLinkCategoryLaunch"] ?? "[]"
+            if let data = launchRaw.data(using: .utf8), let list = try? JSONDecoder().decode([String].self, from: data) {
+                categoryLaunchGroups = Set(list)
+            } else {
+                categoryLaunchGroups = []
+            }
         } catch {
             showToast("读取设置失败：\(error.localizedDescription)")
         }
@@ -313,6 +324,55 @@ final class AppModel: ObservableObject {
         }
         try? await repository.markQuickLinkOpened(id: link.id)
         quickLinks = try await repository.listQuickLinks()
+    }
+
+    func openQuickLinkGroup(_ group: String) async {
+        let targets = quickLinks.filter { $0.group == group && $0.enabled }
+        guard !targets.isEmpty else {
+            showToast("该分类下没有启用的网站")
+            return
+        }
+        var opened = 0
+        for link in targets {
+            guard TextUtilities.isValidQuickLinkURL(link.url), let url = URL(string: link.url) else { continue }
+            if NSWorkspace.shared.open(url) {
+                opened += 1
+                try? await repository.markQuickLinkOpened(id: link.id)
+            }
+        }
+        quickLinks = (try? await repository.listQuickLinks()) ?? quickLinks
+        showToast(opened > 0 ? "已打开 \(opened) 个网页" : "没有可打开的网页")
+    }
+
+    func setCategoryLaunch(group: String, enabled: Bool) async {
+        guard !group.isEmpty else { return }
+        if enabled {
+            categoryLaunchGroups.insert(group)
+        } else {
+            categoryLaunchGroups.remove(group)
+        }
+        if let data = try? JSONEncoder().encode(Array(categoryLaunchGroups).sorted()),
+           let raw = String(data: data, encoding: .utf8) {
+            try? await repository.setSetting("quickLinkCategoryLaunch", value: raw)
+        }
+    }
+
+    func openLogFromQuickSearch(date: String) {
+        selectedLogDate = date
+        page = .logs
+        onOpenMainWindow?()
+    }
+
+    func openNoteFromQuickSearch(id: String) {
+        pendingNoteId = id
+        page = .notes
+        onOpenMainWindow?()
+    }
+
+    func openTodoFromQuickSearch(id: String) {
+        pendingTodoId = id
+        page = .todos
+        onOpenMainWindow?()
     }
 
     // MARK: - 备份导出

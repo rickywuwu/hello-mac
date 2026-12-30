@@ -359,6 +359,7 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
     public var lastOpenedAt: String?
     public var createdAt: String
     public var updatedAt: String
+    public var enabled: Bool
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -368,7 +369,8 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
         sortOrder: Int = 0,
         lastOpenedAt: String? = nil,
         createdAt: String = DateHelper.nowISO(),
-        updatedAt: String = DateHelper.nowISO()
+        updatedAt: String = DateHelper.nowISO(),
+        enabled: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -378,6 +380,7 @@ public struct QuickLink: Identifiable, Equatable, Sendable {
         self.lastOpenedAt = lastOpenedAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.enabled = enabled
     }
 }
 
