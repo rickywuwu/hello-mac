@@ -8,10 +8,11 @@ struct HelloMain {
         let delegate = AppDelegate()
         application.delegate = delegate
         application.setActivationPolicy(.regular)
-        // swift run 没有 .app 的 Info.plist，单独从 SwiftPM 资源加载图标。
-        if Bundle.main.bundleURL.pathExtension != "app",
-           let url = Bundle.module.url(forResource: "AppIcon", withExtension: "icns") {
-            application.applicationIconImage = NSImage(contentsOf: url)
+        // 优先直接读取应用包内置图标，避免系统图标缓存导致更新后仍显示旧图标；swift run 回退到 SwiftPM 资源。
+        let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+            ?? Bundle.module.url(forResource: "AppIcon", withExtension: "icns")
+        if let iconURL, let iconImage = NSImage(contentsOf: iconURL) {
+            application.applicationIconImage = iconImage
         }
         application.run()
     }

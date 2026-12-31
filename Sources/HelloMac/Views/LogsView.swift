@@ -479,7 +479,7 @@ struct LogsView: View {
                 )
                 if plainContent.isEmpty && !isLoading && !editorFocused {
                     Text("写下今天的工作、进展与想法…")
-                        .font(.system(size: 15.5))
+                        .font(.system(size: 16))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 33)
                         .padding(.vertical, 22)

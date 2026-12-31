@@ -3,8 +3,9 @@ import SwiftUI
 
 /// 工作日志轻量富文本样式与排版常量
 enum LogRichTextStyle {
-    static let fontSize: CGFloat = 15.5
-    static let lineSpacing: CGFloat = 7
+    /// 与工作笔记正文一致：16pt 字号、约 1.75 倍行高（18 + 10 = 28）
+    static let fontSize: CGFloat = 16
+    static let lineSpacing: CGFloat = 10
     static let textInset = NSSize(width: 28, height: 22)
 
     static func baseFont() -> NSFont {
@@ -21,7 +22,7 @@ enum LogRichTextStyle {
 
     static func headingFont(level: Int) -> NSFont {
         switch level {
-        case 1: return NSFont.systemFont(ofSize: 26, weight: .bold)
+        case 1: return NSFont.systemFont(ofSize: 28, weight: .bold)
         case 2: return NSFont.systemFont(ofSize: 22, weight: .bold)
         case 3: return NSFont.systemFont(ofSize: 18, weight: .semibold)
         default: return baseFont()
@@ -448,6 +449,28 @@ final class LogRichTextController {
 final class LogTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
 
+    /// 插入点高度跟随当前字体行高，不包含段落行距，与工作笔记光标视觉一致
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        super.drawInsertionPoint(in: caretRect(for: rect), color: color, turnedOn: flag)
+    }
+
+    private func caretRect(for rect: NSRect) -> NSRect {
+        let font = currentCaretFont()
+        let desiredHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
+        guard rect.height > desiredHeight else { return rect }
+        return NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: desiredHeight)
+    }
+
+    private func currentCaretFont() -> NSFont {
+        let selection = selectedRange()
+        if let storage = textStorage,
+           selection.location < storage.length,
+           let font = storage.attribute(.font, at: selection.location, effectiveRange: nil) as? NSFont {
+            return font
+        }
+        return (typingAttributes[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
+    }
+
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
         if ok { onFocusChange?(true) }
@@ -581,6 +604,7 @@ struct LogRichTextEditor: NSViewRepresentable {
         textView.textContainer?.lineFragmentPadding = 5
         textView.font = LogRichTextStyle.baseFont()
         textView.textColor = .labelColor
+        textView.insertionPointColor = .labelColor
         textView.defaultParagraphStyle = LogRichTextStyle.paragraphStyle()
         textView.typingAttributes = LogRichTextStyle.baseAttributes()
         textView.delegate = context.coordinator
