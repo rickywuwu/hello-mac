@@ -416,7 +416,7 @@ extension SQLiteConnection {
                 let now = DateHelper.nowISO()
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("theme"), .text("system")])
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("displayName"), .text("")])
-                try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("quickLinkHotkey"), .text("cmd+shift+k")])
+                try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("quickLinkHotkey"), .text("double-option")])
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("backupDirectory"), .text(defaultBackupDirectory())])
                 try execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?);", [.text("createdAt"), .text(now)])
                 try setUserVersion(Database.currentVersion)

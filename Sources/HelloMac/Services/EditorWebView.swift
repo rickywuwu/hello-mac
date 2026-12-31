@@ -66,6 +66,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?
     var onBridgeError: ((String) -> Void)?
+    var onRequestImage: (() -> Void)?
 
     init(repository: Repository) {
         self.repository = repository
@@ -305,7 +306,22 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             let noteId = body["noteId"] as? String ?? ""
             if loadStartedAt > 0 {
                 let durationMs = Int((DispatchTime.now().uptimeNanoseconds - loadStartedAt) / 1_000_000)
-                OperationLog.shared.recordIfNeeded(module: "笔记", action: "编辑器加载", durationMs: durationMs, detail: "note=\(String(noteId.prefix(8)))", thresholdMs: 120)
+                var detail = "note=\(String(noteId.prefix(8)))"
+                if let metrics = body["metrics"] as? [String: Any] {
+                    if let source = metrics["source"] as? String, !source.isEmpty {
+                        detail += " source=\(source)"
+                    }
+                    if let normalize = metrics["normalizeMs"] as? NSNumber {
+                        detail += " normalize=\(normalize.intValue)ms"
+                    }
+                    if let render = metrics["renderMs"] as? NSNumber {
+                        detail += " render=\(render.intValue)ms"
+                    }
+                    if let restore = metrics["restoreMs"] as? NSNumber {
+                        detail += " restore=\(restore.intValue)ms"
+                    }
+                }
+                OperationLog.shared.recordIfNeeded(module: "笔记", action: "编辑器加载", durationMs: durationMs, detail: detail, thresholdMs: 120)
                 loadStartedAt = 0
             }
             if noteId == currentNoteId { onLoaded?(noteId) }
@@ -346,6 +362,10 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             Task { [weak self] in
                 await self?.saveImageData(noteId: noteId, sessionId: sessionId, mime: mime, name: name, base64: base64)
             }
+        case "requestImage":
+            guard body["noteId"] as? String == currentNoteId,
+                  body["sessionId"] as? String == currentSessionId else { return }
+            onRequestImage?()
         default:
             break
         }

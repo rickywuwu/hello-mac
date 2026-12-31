@@ -338,4 +338,30 @@ final class HelloMacTests: XCTestCase {
         XCTAssertGreaterThan(count, 0)
         XCTAssertTrue(FileManager.default.fileExists(atPath: markdownDir.appendingPathComponent("notes/未分类").path))
     }
+
+    func testWorldClockOffsetsCrossDayAndDaylightSaving() {
+        // 北京 2026-12-31 23:19：首尔已进入次日，洛杉矶仍在当天。
+        let winter = ISO8601DateFormatter().date(from: "2026-12-31T15:19:00Z")!
+        let winterReadings = WorldClockReading.readings(at: winter)
+        XCTAssertEqual(winterReadings.map(\.city), ["北京", "首尔", "洛杉矶"])
+        XCTAssertEqual(winterReadings[0].time, "23:19")
+        XCTAssertEqual(winterReadings[0].hourOffset, 0)
+        XCTAssertEqual(winterReadings[0].dayOffset, 0)
+        XCTAssertEqual(winterReadings[1].time, "00:19")
+        XCTAssertEqual(winterReadings[1].date, "1月1日 周五")
+        XCTAssertEqual(winterReadings[1].hourOffset, 1)
+        XCTAssertEqual(winterReadings[1].dayOffset, 1)
+        XCTAssertEqual(winterReadings[2].time, "07:19")
+        XCTAssertEqual(winterReadings[2].date, "12月31日 周四")
+        XCTAssertEqual(winterReadings[2].hourOffset, -16)
+        XCTAssertEqual(winterReadings[2].dayOffset, 0)
+
+        // 北美夏令时期间洛杉矶与北京相差 15 小时，且日期回到前一日。
+        let summer = ISO8601DateFormatter().date(from: "2026-07-01T04:00:00Z")!
+        let summerReadings = WorldClockReading.readings(at: summer)
+        XCTAssertEqual(summerReadings[2].time, "21:00")
+        XCTAssertEqual(summerReadings[2].date, "6月30日 周二")
+        XCTAssertEqual(summerReadings[2].hourOffset, -15)
+        XCTAssertEqual(summerReadings[2].dayOffset, -1)
+    }
 }

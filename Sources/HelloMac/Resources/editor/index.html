@@ -36,20 +36,22 @@
       -webkit-font-smoothing: antialiased;
     }
     body { display: flex; flex-direction: column; box-sizing: border-box; }
-    /* 仿飞书悬浮格式条：默认隐藏，选中文字时在选区上方/下方出现 */
+    /* 固定工具条：稳定、可发现，不随选区或鼠标位置跳动 */
     #toolbar {
-      position: fixed;
+      position: relative;
+      flex: 0 0 auto;
       z-index: 100;
-      display: none;
+      display: flex;
       align-items: center;
       padding: 4px 8px;
       background: var(--h-bg);
-      border: 1px solid var(--h-border);
-      border-radius: 10px;
-      box-shadow: 0 6px 24px rgba(31, 35, 41, 0.14), 0 1px 4px rgba(31, 35, 41, 0.08);
+      border-bottom: 1px solid var(--h-border);
+      box-shadow: 0 1px 5px rgba(31, 35, 41, 0.06);
       white-space: nowrap;
+      overflow: visible;
     }
-    #toolbar.visible { display: flex; }
+    #toolbar::-webkit-scrollbar { height: 6px; }
+    #toolbar .w-e-toolbar { min-width: max-content; }
     #editor-scroll {
       flex: 1 1 auto;
       min-height: 0;
@@ -92,6 +94,7 @@
     }
     .w-e-toolbar { background: transparent !important; border: none !important; padding: 0 !important; }
     #toolbar .w-e-toolbar { flex-wrap: nowrap; }
+    #toolbar .w-e-toolbar { overflow: visible; }
     #toolbar .w-e-bar-item { padding: 1px !important; height: 30px !important; }
     #toolbar .w-e-bar-item button {
       color: var(--h-ink) !important;
@@ -112,6 +115,7 @@
       border-color: var(--h-border) !important;
       border-radius: 8px;
       box-shadow: 0 8px 28px rgba(31, 35, 41, 0.16);
+      z-index: 1000;
     }
     .w-e-bar-item-menus-container button, .w-e-select-list button { color: var(--h-ink) !important; }
     .w-e-text-container img { max-width: 100%; height: auto; border-radius: 8px; }
@@ -144,139 +148,9 @@
     .w-e-progress-bar { background: var(--h-accent) !important; }
     .w-e-text-container .w-e-scroll { overflow: visible !important; }
 
-    /* 仿飞书：鼠标移到任意行时在行左侧显示加号插入菜单 */
-    #insert-trigger {
-      position: fixed;
-      left: 0;
-      top: 0;
-      z-index: 130;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      width: 30px;
-      height: 30px;
-      padding: 0;
-      border: 1px solid var(--h-border);
-      border-radius: 9px;
-      background: var(--h-bg);
-      color: var(--h-muted);
-      font-size: 20px;
-      line-height: 1;
-      text-align: center;
-      cursor: pointer;
-      box-shadow: 0 1px 3px rgba(31, 35, 41, 0.06);
-      transition: background 0.12s ease, color 0.12s ease;
-    }
-    #insert-trigger.visible { display: flex; }
-    #insert-trigger:hover { background: var(--h-soft); color: var(--h-accent); }
-    #insert-menu {
-      position: fixed;
-      left: 52px;
-      top: 24px;
-      z-index: 131;
-      width: 252px;
-      max-height: 460px;
-      overflow-y: auto;
-      padding: 8px;
-      box-sizing: border-box;
-      background: var(--h-bg);
-      border: 1px solid var(--h-border);
-      border-radius: 12px;
-      box-shadow: 0 12px 36px rgba(31, 35, 41, 0.18), 0 2px 6px rgba(31, 35, 41, 0.08);
-    }
-    #insert-menu.hidden, #table-picker.hidden { display: none !important; }
-    .insert-section-title {
-      padding: 6px 6px 4px;
-      color: var(--h-muted);
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .insert-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 4px;
-      margin-bottom: 4px;
-    }
-    .insert-item {
-      border: none;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--h-ink);
-      font-size: 12.5px;
-      padding: 8px 4px;
-      text-align: center;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .insert-item:hover { background: var(--h-soft); color: var(--h-accent); }
-    .insert-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      width: 100%;
-      border: none;
-      border-radius: 8px;
-      background: transparent;
-      color: var(--h-ink);
-      font-size: 13px;
-      padding: 8px;
-      text-align: left;
-      cursor: pointer;
-    }
-    .insert-row:hover { background: var(--h-soft); color: var(--h-accent); }
-    #table-picker {
-      margin: 4px 4px 6px;
-      padding: 8px;
-      border-radius: 8px;
-      background: var(--h-soft);
-    }
-    .table-grid {
-      display: grid;
-      grid-template-columns: repeat(8, 16px);
-      gap: 3px;
-      justify-content: center;
-    }
-    .table-cell {
-      width: 16px;
-      height: 16px;
-      padding: 0;
-      border: 1px solid var(--h-border);
-      border-radius: 3px;
-      background: var(--h-bg);
-      cursor: pointer;
-    }
-    .table-cell.active { border-color: var(--h-accent); background: var(--h-selection); }
-    #table-size {
-      margin-top: 6px;
-      text-align: center;
-      color: var(--h-muted);
-      font-size: 12px;
-    }
   </style>
 </head>
 <body>
-  <button id="insert-trigger" type="button" title="插入内容" aria-label="插入内容">+</button>
-  <div id="insert-menu" class="hidden">
-    <div class="insert-section-title">基础</div>
-    <div class="insert-grid">
-      <button class="insert-item" type="button" data-insert="paragraph">正文</button>
-      <button class="insert-item" type="button" data-insert="h1">H1</button>
-      <button class="insert-item" type="button" data-insert="h2">H2</button>
-      <button class="insert-item" type="button" data-insert="h3">H3</button>
-      <button class="insert-item" type="button" data-insert="bulletedList">项目列表</button>
-      <button class="insert-item" type="button" data-insert="numberedList">编号列表</button>
-      <button class="insert-item" type="button" data-insert="todo">待办</button>
-      <button class="insert-item" type="button" data-insert="blockquote">引用</button>
-    </div>
-    <div class="insert-section-title">常用</div>
-    <button class="insert-row" type="button" data-insert="table"><span>表格</span><span>›</span></button>
-    <div id="table-picker" class="hidden">
-      <div class="table-grid" id="table-grid"></div>
-      <div id="table-size">1 × 1</div>
-    </div>
-    <button class="insert-row" type="button" data-insert="codeBlock"><span>代码块</span><span></span></button>
-    <button class="insert-row" type="button" data-insert="divider"><span>分割线</span><span></span></button>
-  </div>
   <div id="toolbar"></div>
   <div id="editor-scroll"><div id="editor-container"></div></div>
   <script src="./wangeditor.js"></script>
@@ -287,6 +161,7 @@
       const toolbarKeys = [
         'headerSelect', 'bold', 'italic', 'underline', 'through', 'code', '|',
         'color', 'bgColor', '|',
+        'insertLink', 'insertImage', '|',
         'bulletedList', 'numberedList', '|',
         'todo', 'blockquote', 'codeBlock', 'divider', 'insertTable', 'clearStyle', '|',
         'undo', 'redo'
@@ -306,10 +181,12 @@
       };
       let saveTimer = null;
       let autoSaveIntervalMs = 10000;
-      let activeBlock = null;
       // 当前会话中已加载笔记的 Slate 节点快照，切回已访问笔记时避免重新解析 HTML
       const snapshotCache = new Map();
       const snapshotCacheLimit = 16;
+      const snapshotCacheMaxBytes = 32 * 1024 * 1024;
+      let snapshotCacheBytes = 0;
+      let snapshotCacheTimer = null;
 
       function post(message) {
         try {
@@ -367,7 +244,8 @@
         document.documentElement.dataset.theme = mode;
       }
 
-      // 切换笔记时直接替换 Slate 节点，避免 wangEditor 逐节点删除旧长文档造成长时间卡顿
+      // 切换笔记时直接替换 Slate 节点，避免 wangEditor 逐节点删除旧长文档造成长时间卡顿。
+      // setHtml 自己会清空、插入并刷新视图，这里不提前 updateView，避免重复渲染。
       function setEditorHtml(html) {
         if (!editor) return;
         try {
@@ -387,13 +265,6 @@
               editor.history.undos = [];
               editor.history.redos = [];
             }
-            editor.updateView();
-            // 把 wangEditor 记忆的选区重置到新空段落，避免旧笔记的选区路径在 setHtml 时失效
-            if (typeof editor.select === 'function') {
-              const startPoint = { path: [0, 0], offset: 0 };
-              editor.select({ anchor: startPoint, focus: startPoint });
-              if (typeof editor.onChange === 'function') editor.onChange();
-            }
             editor.setHtml(html);
             if (editor.history) {
               editor.history.undos = [];
@@ -408,25 +279,34 @@
       }
 
       function resetEditorChrome() {
-        hideInsertMenu();
-        const toolbarEl = document.getElementById('toolbar');
-        if (toolbarEl) toolbarEl.classList.remove('visible');
         const scrollEl = document.getElementById('editor-scroll');
         if (scrollEl) scrollEl.scrollTop = 0;
+      }
+
+      function removeSnapshotCacheEntry(noteId) {
+        const existing = snapshotCache.get(noteId);
+        if (existing) snapshotCacheBytes = Math.max(0, snapshotCacheBytes - (existing.bytes || 0));
+        snapshotCache.delete(noteId);
+      }
+
+      function rememberSnapshotCache(noteId, revision, fingerprint, raw) {
+        if (!noteId || !revision || typeof raw !== 'string' || !raw) return;
+        removeSnapshotCacheEntry(noteId);
+        const bytes = new Blob([raw]).size;
+        snapshotCache.set(noteId, { revision, fingerprint, raw, bytes });
+        snapshotCacheBytes += bytes;
+        while (snapshotCache.size > snapshotCacheLimit || snapshotCacheBytes > snapshotCacheMaxBytes) {
+          const oldest = snapshotCache.keys().next().value;
+          removeSnapshotCacheEntry(oldest);
+        }
       }
 
       function cacheEditorSnapshot(noteId, revision, fingerprint = state.fingerprint, notifyNative = true) {
         if (!noteId || !editor || !revision) return;
         try {
           const raw = JSON.stringify(editor.children);
-          const nodes = JSON.parse(raw);
-          snapshotCache.delete(noteId);
-          snapshotCache.set(noteId, { revision, fingerprint, nodes });
-          while (snapshotCache.size > snapshotCacheLimit) {
-            const oldest = snapshotCache.keys().next().value;
-            snapshotCache.delete(oldest);
-          }
-          if (notifyNative && raw.length <= 1500000) {
+          rememberSnapshotCache(noteId, revision, fingerprint, raw);
+          if (notifyNative && new Blob([raw]).size <= 1500000) {
             post({ type: 'snapshotCache', noteId, revision, fingerprint, snapshot: raw });
           }
         } catch (error) {
@@ -434,9 +314,26 @@
         }
       }
 
-      function applyCachedSnapshot(nodes) {
-        const cloned = typeof structuredClone === 'function' ? structuredClone(nodes) : JSON.parse(JSON.stringify(nodes));
-        editor.children = cloned;
+      function scheduleSnapshotCache(noteId, revision, fingerprint = state.fingerprint, notifyNative = true, delay = 250) {
+        if (snapshotCacheTimer) clearTimeout(snapshotCacheTimer);
+        snapshotCacheTimer = setTimeout(() => {
+          snapshotCacheTimer = null;
+          if (state.noteId !== noteId || state.revision !== revision || state.loading || state.dirty) return;
+          cacheEditorSnapshot(noteId, revision, fingerprint, notifyNative);
+        }, delay);
+      }
+
+      function cancelSnapshotCache() {
+        if (snapshotCacheTimer) {
+          clearTimeout(snapshotCacheTimer);
+          snapshotCacheTimer = null;
+        }
+      }
+
+      // raw JSON 只解析一次，解析后的对象直接交给当前编辑器，不再额外 structuredClone。
+      function applyCachedSnapshot(raw) {
+        const nodes = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        editor.children = nodes;
         editor.selection = null;
         if (editor.history) {
           editor.history.undos = [];
@@ -544,95 +441,26 @@
         }
       }
 
-      function setupFloatingToolbar() {
-        const toolbarEl = document.getElementById('toolbar');
-        const scrollEl = document.getElementById('editor-scroll');
-        let frame = 0;
-        let selecting = false;
-
-        function hideToolbar() {
-          toolbarEl.classList.remove('visible');
-        }
-
-        function isMultiLine(rects) {
-          const lines = [];
-          for (const rect of Array.from(rects)) {
-            if (rect.width <= 1 || rect.height <= 1) continue;
-            const center = rect.top + rect.height / 2;
-            if (!lines.some((line) => Math.abs(line - center) < Math.max(4, rect.height / 2))) {
-              lines.push(center);
-            }
-          }
-          return lines.length > 1;
-        }
-
-        function positionToolbar() {
-          frame = 0;
-          const selection = window.getSelection();
-          const editable = document.querySelector('#editor-container [data-slate-editor]');
-          if (!editable || !selection || !selection.rangeCount || selection.isCollapsed || !selection.toString().trim()) {
-            hideToolbar();
-            return;
-          }
-          if (!editable.contains(selection.anchorNode) || !editable.contains(selection.focusNode)) {
-            hideToolbar();
-            return;
-          }
-          if (document.activeElement !== editable) {
-            hideToolbar();
-            return;
-          }
-          const range = selection.getRangeAt(0);
-          const rect = range.getBoundingClientRect();
-          if (!rect.width && !rect.height) {
-            hideToolbar();
-            return;
-          }
-          toolbarEl.classList.add('visible');
-          const width = toolbarEl.offsetWidth;
-          const height = toolbarEl.offsetHeight;
-          const gap = 10;
-          const padding = 10;
-          const multiLine = isMultiLine(range.getClientRects());
-          let top = multiLine ? rect.bottom + gap : rect.top - height - gap;
-          if (top < padding) top = rect.bottom + gap;
-          if (top + height > window.innerHeight - padding) {
-            top = Math.max(padding, rect.top - height - gap);
-          }
-          const left = Math.max(padding, Math.min(window.innerWidth - width - padding, rect.left + (rect.width - width) / 2));
-          toolbarEl.style.left = Math.round(left) + 'px';
-          toolbarEl.style.top = Math.round(top) + 'px';
-        }
-
-        function scheduleToolbar() {
-          if (selecting || frame) return;
-          frame = requestAnimationFrame(positionToolbar);
-        }
-
-        document.addEventListener('selectionchange', scheduleToolbar);
-        document.addEventListener('pointerdown', (event) => {
-          if (toolbarEl.contains(event.target)) return;
-          hideToolbar();
-          if (event.target.closest && (event.target.closest('#editor-container') || event.target.closest('.w-e-text-container'))) {
-            selecting = true;
-          }
-        }, true);
-        window.addEventListener('pointerup', () => {
-          if (!selecting) return;
-          selecting = false;
-          scheduleToolbar();
-        }, true);
-        window.addEventListener('resize', scheduleToolbar);
-        scrollEl.addEventListener('scroll', () => {
-          if (toolbarEl.classList.contains('visible')) scheduleToolbar();
+      function wireNativeImageButton(attempt = 0) {
+        const bar = document.querySelector('#toolbar .w-e-toolbar');
+        if (!bar || bar.dataset.helloImageWired === '1') return;
+        const menu = Array.from(bar.querySelectorAll('[data-menu-key]')).find((element) => {
+          const key = element.getAttribute('data-menu-key') || element.parentElement?.getAttribute('data-menu-key') || '';
+          return key.toLowerCase() === 'insertimage';
         });
-        document.addEventListener('keyup', (event) => {
-          if (event.shiftKey || event.key.startsWith('Arrow')) scheduleToolbar();
-        });
-        toolbarEl.addEventListener('click', () => {
-          // 点击工具栏按钮后保持格式条短暂显示，等选区变化再决定
-          setTimeout(scheduleToolbar, 0);
-        });
+        const button = menu?.matches('button') ? menu : menu?.querySelector('button');
+        if (!button) {
+          if (attempt < 10) requestAnimationFrame(() => wireNativeImageButton(attempt + 1));
+          return;
+        }
+        // 使用 wangEditor 自带的图片图标，只接管点击动作，文件仍走 Hello 的本地入库链路。
+        button.addEventListener('mousedown', (event) => event.preventDefault(), { capture: true });
+        button.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (state.noteId) post({ type: 'requestImage', noteId: state.noteId, sessionId: state.sessionId });
+        }, { capture: true });
+        bar.dataset.helloImageWired = '1';
       }
 
       function create() {
@@ -653,9 +481,8 @@
           config: { toolbarKeys },
           mode: 'default'
         });
-
-        setupFloatingToolbar();
-        setupInsertMenu();
+        // wangEditor 会在下一帧完成工具条 DOM，等原生菜单按钮生成后再接管点击。
+        requestAnimationFrame(wireNativeImageButton);
 
         document.addEventListener('paste', (event) => {
           const items = Array.from(event.clipboardData?.items || []);
@@ -695,6 +522,7 @@
           load(payload) {
             state.loading = true;
             stopSaveTimer();
+            cancelSnapshotCache();
             if (payload.autoSaveInterval) {
               const ms = Number(payload.autoSaveInterval) * 1000;
               if (isFinite(ms) && ms >= 1000) autoSaveIntervalMs = ms;
@@ -707,9 +535,12 @@
             state.fingerprint = payload.htmlFingerprint || '';
             state.dirty = false;
             inLoad = true;
+            const loadMetrics = { source: 'html' };
             const hasHTML = typeof payload.html === 'string';
             const rawHtml = hasHTML ? payload.html : null;
+            const normalizeStartedAt = performance.now();
             const normalizedHtml = hasHTML ? normalizeLongParagraphs(rawHtml) : null;
+            loadMetrics.normalizeMs = +(performance.now() - normalizeStartedAt).toFixed(2);
             resetEditorChrome();
             const cached = state.noteId ? snapshotCache.get(state.noteId) : null;
             const cachedIsValid = Boolean(
@@ -719,17 +550,17 @@
             );
             let restoredFromNative = false;
             if (cachedIsValid) {
-              applyCachedSnapshot(cached.nodes);
+              const restoreStartedAt = performance.now();
+              applyCachedSnapshot(cached.raw);
+              loadMetrics.restoreMs = +(performance.now() - restoreStartedAt).toFixed(2);
+              loadMetrics.source = 'memorySnapshot';
             } else if (payload.snapshot && typeof payload.snapshot === 'string') {
               try {
-                const nodes = JSON.parse(payload.snapshot);
-                applyCachedSnapshot(nodes);
-                snapshotCache.delete(state.noteId);
-                snapshotCache.set(state.noteId, { revision: state.revision, fingerprint: state.fingerprint, nodes });
-                while (snapshotCache.size > snapshotCacheLimit) {
-                  const oldest = snapshotCache.keys().next().value;
-                  snapshotCache.delete(oldest);
-                }
+                const restoreStartedAt = performance.now();
+                applyCachedSnapshot(payload.snapshot);
+                rememberSnapshotCache(state.noteId, state.revision, state.fingerprint, payload.snapshot);
+                loadMetrics.restoreMs = +(performance.now() - restoreStartedAt).toFixed(2);
+                loadMetrics.source = 'diskSnapshot';
                 restoredFromNative = true;
               } catch (error) {
                 console.error('restore snapshot failed', error);
@@ -742,8 +573,11 @@
                 post({ type: 'snapshotFallback', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision });
                 return;
               }
+              const renderStartedAt = performance.now();
               setEditorHtml(normalizedHtml);
-              cacheEditorSnapshot(state.noteId, state.revision, state.fingerprint, true);
+              loadMetrics.renderMs = +(performance.now() - renderStartedAt).toFixed(2);
+              // 快照是可重建缓存，延迟到首屏完成后的空闲时间，避免阻塞首次打开。
+              scheduleSnapshotCache(state.noteId, state.revision, state.fingerprint, true, 250);
             }
             applyTheme(payload.theme);
             setTimeout(() => {
@@ -758,7 +592,7 @@
             }
             // 延迟后发送 loaded，避免 setHtml 触发 change
             setTimeout(() => {
-              post({ type: 'loaded', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision });
+              post({ type: 'loaded', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision, metrics: loadMetrics });
             }, 30);
           },
           flush() {
@@ -774,12 +608,14 @@
               if (state.seq <= state.savedSeq) {
                 state.dirty = false;
                 stopSaveTimer();
-                cacheEditorSnapshot(state.noteId, state.revision, state.fingerprint, true);
+                scheduleSnapshotCache(state.noteId, state.revision, state.fingerprint, true, 250);
               }
             }
           },
           clearSnapshotCache() {
+            cancelSnapshotCache();
             snapshotCache.clear();
+            snapshotCacheBytes = 0;
           },
           setAutoSaveInterval(seconds) {
             const ms = Number(seconds) * 1000;
@@ -818,287 +654,6 @@
         };
 
         post({ type: 'ready' });
-      }
-
-      function hideInsertMenu() {
-        const menu = document.getElementById('insert-menu');
-        const picker = document.getElementById('table-picker');
-        const trigger = document.getElementById('insert-trigger');
-        if (menu) menu.classList.add('hidden');
-        if (picker) picker.classList.add('hidden');
-        if (trigger) trigger.classList.remove('visible');
-      }
-
-      // 把鼠标悬停的顶层块换算为编辑器中的路径，用于把插入内容定位到该行附近
-      function activeBlockPath() {
-        if (!editor || !activeBlock) return null;
-        const editable = document.querySelector('#editor-container [data-slate-editor]');
-        if (!editable || !editable.contains(activeBlock)) return null;
-        let top = activeBlock;
-        while (top.parentElement && top.parentElement !== editable) {
-          top = top.parentElement;
-        }
-        if (top.parentElement !== editable) return null;
-        const index = Array.prototype.indexOf.call(editable.children, top);
-        if (index < 0 || index >= editor.children.length) return null;
-        return [index];
-      }
-
-      function runInsertAction(action) {
-        const path = activeBlockPath();
-        hideInsertMenu();
-        if (!editor || !toolbar) return;
-        const menus = toolbar.getMenus();
-        try {
-          editor.focus();
-          if (path) placeCursorForInsert(path);
-          if (action === 'paragraph' || action === 'h1' || action === 'h2' || action === 'h3') {
-            const value = action === 'paragraph' ? 'paragraph' : action.replace('h', 'header');
-            const menu = menus.headerSelect;
-            if (menu && typeof menu.exec === 'function') menu.exec(editor, value);
-          } else {
-            const menu = menus[action];
-            if (menu && typeof menu.exec === 'function') menu.exec(editor);
-          }
-          editor.focus();
-        } catch (error) {
-          console.error('insert action failed', error);
-        }
-      }
-
-      // 若光标位于已有表格内，先定位到表格后方的段落，避免新表格无法插入
-      function prepareInsertionAfterTable(topIndex) {
-        if (!editor) return;
-        const topNode = editor.children[topIndex];
-        if (!topNode || topNode.type !== 'table') return;
-        const wang = window.wangEditor || {};
-        const Transforms = wang.SlateTransforms;
-        const PathApi = wang.SlatePath;
-        const EditorApi = wang.SlateEditor;
-        if (!Transforms || !PathApi || !EditorApi) return;
-        const nextPath = PathApi.next([topIndex]);
-        const nextNode = editor.children[nextPath[0]];
-        const nodeText = (node) => {
-          if (!node) return '';
-          if (typeof node.text === 'string') return node.text;
-          return (node.children || []).map(nodeText).join('');
-        };
-        if (nextNode && nextNode.type === 'paragraph' && !nodeText(nextNode).trim()) {
-          editor.select(EditorApi.end(editor, nextPath));
-          return;
-        }
-        Transforms.insertNodes(
-          editor,
-          { type: 'paragraph', children: [{ text: '' }] },
-          { at: nextPath }
-        );
-        const paraPath = PathApi.next([topIndex]);
-        editor.select(EditorApi.end(editor, paraPath));
-      }
-
-      function prepareInsertionOutsideTable() {
-        if (!editor || !editor.selection) return;
-        const anchor = editor.selection.anchor;
-        if (!anchor || !anchor.path || !anchor.path.length) return;
-        prepareInsertionAfterTable(anchor.path[0]);
-      }
-
-      function placeCursorForInsert(path) {
-        if (!editor || !path || !path.length) return;
-        if (path[0] < 0 || path[0] >= editor.children.length) return;
-        const node = editor.children[path[0]];
-        if (!node) return;
-        if (node.type === 'table') {
-          prepareInsertionAfterTable(path[0]);
-          return;
-        }
-        const wang = window.wangEditor || {};
-        const EditorApi = wang.SlateEditor;
-        if (!EditorApi) return;
-        try {
-          editor.select(EditorApi.end(editor, path));
-        } catch (error) {
-          console.error('select block failed', error);
-        }
-      }
-
-      function insertBlankTable(rows, cols) {
-        const path = activeBlockPath();
-        hideInsertMenu();
-        if (!editor || !toolbar) return;
-        const tableMenu = toolbar.getMenus().insertTable;
-        try {
-          editor.focus();
-          if (path) {
-            placeCursorForInsert(path);
-          } else {
-            prepareInsertionOutsideTable();
-          }
-          if (tableMenu && typeof tableMenu.insertTable === 'function') {
-            tableMenu.insertTable(editor, rows, cols);
-          }
-          editor.focus();
-        } catch (error) {
-          console.error('insert table failed', error);
-        } finally {
-          // 确保表格后始终可以继续输入后续内容
-          setTimeout(() => {
-            if (editor) editor.focus();
-          }, 0);
-        }
-      }
-
-      function setupInsertMenu() {
-        const trigger = document.getElementById('insert-trigger');
-        const menu = document.getElementById('insert-menu');
-        const picker = document.getElementById('table-picker');
-        const grid = document.getElementById('table-grid');
-        const sizeLabel = document.getElementById('table-size');
-        if (!trigger || !menu || !grid || !picker || !sizeLabel) return;
-
-        let hoverRow = 1;
-        let hoverCol = 1;
-        const cells = [];
-        for (let y = 0; y < 8; y += 1) {
-          for (let x = 0; x < 8; x += 1) {
-            const cell = document.createElement('button');
-            cell.type = 'button';
-            cell.className = 'table-cell';
-            cell.dataset.x = String(x);
-            cell.dataset.y = String(y);
-            cell.setAttribute('aria-label', (y + 1) + ' 行 ' + (x + 1) + ' 列');
-            cell.addEventListener('mouseenter', () => {
-              hoverRow = y + 1;
-              hoverCol = x + 1;
-              sizeLabel.textContent = hoverRow + ' × ' + hoverCol;
-              cells.forEach((item) => {
-                const cx = Number(item.dataset.x);
-                const cy = Number(item.dataset.y);
-                item.classList.toggle('active', cx <= x && cy <= y);
-              });
-            });
-            cell.addEventListener('click', (event) => {
-              event.preventDefault();
-              insertBlankTable(y + 1, x + 1);
-            });
-            grid.appendChild(cell);
-            cells.push(cell);
-          }
-        }
-        sizeLabel.textContent = hoverRow + ' × ' + hoverCol;
-
-        const scrollEl = document.getElementById('editor-scroll');
-        let hideTimer = null;
-
-        function findTopLevelBlock(target) {
-          if (!(target instanceof Element)) return null;
-          const editable = document.querySelector('#editor-container [data-slate-editor]');
-          if (!editable || !editable.contains(target)) return null;
-          const table = target.closest('table');
-          if (table && editable.contains(table)) {
-            let node = table;
-            while (node.parentElement && node.parentElement !== editable) {
-              node = node.parentElement;
-            }
-            return node === editable ? null : node;
-          }
-          const line = target.closest('p, h1, h2, h3, h4, h5, li, blockquote, pre');
-          if (line && editable.contains(line)) return line;
-          let node = target;
-          while (node.parentElement && node.parentElement !== editable) {
-            node = node.parentElement;
-          }
-          return node === editable ? null : node;
-        }
-
-        function positionMenu() {
-          const triggerRect = trigger.getBoundingClientRect();
-          const menuWidth = menu.offsetWidth || 252;
-          const menuHeight = menu.offsetHeight || 360;
-          const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, triggerRect.left + 36));
-          const top = Math.max(8, Math.min(window.innerHeight - menuHeight - 8, triggerRect.top - 2));
-          menu.style.left = Math.round(left) + 'px';
-          menu.style.top = Math.round(top) + 'px';
-        }
-
-        function positionTrigger() {
-          if (!activeBlock) return;
-          const rect = activeBlock.getBoundingClientRect();
-          if (rect.bottom < 0 || rect.top > window.innerHeight) {
-            if (menu.classList.contains('hidden')) trigger.classList.remove('visible');
-            return;
-          }
-          const top = Math.max(8, Math.min(window.innerHeight - 38, rect.top + 2));
-          const left = Math.max(6, rect.left - 36);
-          trigger.style.left = Math.round(left) + 'px';
-          trigger.style.top = Math.round(top) + 'px';
-          trigger.classList.add('visible');
-          if (!menu.classList.contains('hidden')) positionMenu();
-        }
-
-        function scheduleHideTrigger() {
-          clearTimeout(hideTimer);
-          hideTimer = setTimeout(() => {
-            if (menu.classList.contains('hidden')) {
-              trigger.classList.remove('visible');
-              activeBlock = null;
-            }
-          }, 220);
-        }
-
-        if (scrollEl) {
-          scrollEl.addEventListener('mousemove', (event) => {
-            const block = findTopLevelBlock(event.target);
-            if (!block) {
-              scheduleHideTrigger();
-              return;
-            }
-            clearTimeout(hideTimer);
-            if (activeBlock !== block) activeBlock = block;
-            positionTrigger();
-          });
-          scrollEl.addEventListener('mouseleave', scheduleHideTrigger);
-          scrollEl.addEventListener('scroll', positionTrigger, { passive: true });
-        }
-        window.addEventListener('resize', positionTrigger);
-
-        trigger.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-        trigger.addEventListener('mouseleave', () => {
-          if (menu.classList.contains('hidden')) scheduleHideTrigger();
-        });
-        trigger.addEventListener('mousedown', (event) => event.preventDefault());
-        trigger.addEventListener('click', (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          const willOpen = menu.classList.contains('hidden');
-          menu.classList.toggle('hidden', !willOpen);
-          picker.classList.add('hidden');
-          if (willOpen) positionMenu();
-        });
-        menu.addEventListener('mousedown', (event) => event.preventDefault());
-        menu.addEventListener('click', (event) => {
-          const button = event.target.closest('[data-insert]');
-          if (!button) return;
-          const action = button.dataset.insert;
-          if (action === 'table') {
-            picker.classList.toggle('hidden');
-            positionMenu();
-            return;
-          }
-          runInsertAction(action);
-        });
-        document.addEventListener('pointerdown', (event) => {
-          if (menu.classList.contains('hidden')) return;
-          if (menu.contains(event.target) || trigger.contains(event.target)) return;
-          hideInsertMenu();
-          scheduleHideTrigger();
-        });
-        document.addEventListener('keydown', (event) => {
-          if (event.key === 'Escape' && !menu.classList.contains('hidden')) {
-            hideInsertMenu();
-            scheduleHideTrigger();
-          }
-        });
       }
 
       let inLoad = false;

@@ -42,7 +42,7 @@ final class AppModel: ObservableObject {
     @Published var page: AppPage = .logs
     @Published var themeMode: String = "system"
     @Published var displayName: String = ""
-    @Published var quickLinkHotkey: String = "cmd+shift+k"
+    @Published var quickLinkHotkey: String = QuickLinkModifierOption.default.rawValue
     @Published var backupDirectory: String = defaultBackupDirectory()
     /// 自动保存间隔（秒），默认 10 秒，可在设置中调整为 5/30/60 秒
     @Published var autoSaveInterval: Int = 10
@@ -150,7 +150,11 @@ final class AppModel: ObservableObject {
             let settings = try await repository.allSettings()
             themeMode = settings["theme"] ?? "system"
             displayName = settings["displayName"] ?? ""
-            quickLinkHotkey = settings["quickLinkHotkey"] ?? "cmd+shift+k"
+            let storedQuickLinkHotkey = settings["quickLinkHotkey"]
+            quickLinkHotkey = QuickLinkModifierOption.normalizedRaw(storedQuickLinkHotkey)
+            if quickLinkHotkey != storedQuickLinkHotkey {
+                try? await repository.setSetting("quickLinkHotkey", value: quickLinkHotkey)
+            }
             backupDirectory = settings["backupDirectory"] ?? defaultBackupDirectory()
             let interval = Int(settings["autoSaveInterval"] ?? "") ?? 10
             autoSaveInterval = Self.autoSaveIntervalOptions.contains(interval) ? interval : 10

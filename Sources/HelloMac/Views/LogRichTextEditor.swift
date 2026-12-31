@@ -20,22 +20,6 @@ enum LogRichTextStyle {
         return font
     }
 
-    static func headingFont(level: Int) -> NSFont {
-        switch level {
-        case 1: return NSFont.systemFont(ofSize: 28, weight: .bold)
-        case 2: return NSFont.systemFont(ofSize: 22, weight: .bold)
-        case 3: return NSFont.systemFont(ofSize: 18, weight: .semibold)
-        default: return baseFont()
-        }
-    }
-
-    static func headingLevel(for size: CGFloat) -> Int {
-        if size >= 24 { return 1 }
-        if size >= 20 { return 2 }
-        if size >= 17 { return 3 }
-        return 0
-    }
-
     static func paragraphStyle(alignment: NSTextAlignment = .natural) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = lineSpacing
@@ -275,36 +259,6 @@ final class LogRichTextController {
         return next
     }
 
-    /// 设置标题级别（0 为正文，1-3 为三级标题）；点击当前级别可切换回正文
-    func toggleHeading(level: Int) {
-        guard let textView, let storage = textView.textStorage else { return }
-        let paragraphRange = currentParagraphRange(textView)
-        guard paragraphRange.length > 0, tvCanChange(textView, range: paragraphRange) else { return }
-        let font = (storage.attribute(.font, at: paragraphRange.location, effectiveRange: nil) as? NSFont) ?? LogRichTextStyle.baseFont()
-        let currentLevel = LogRichTextStyle.headingLevel(for: font.pointSize)
-        let targetLevel = currentLevel == level ? 0 : level
-        let manager = NSFontManager.shared
-        storage.beginEditing()
-        storage.enumerateAttributes(in: paragraphRange, options: []) { attrs, subRange, _ in
-            let current = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
-            let traits = manager.traits(of: current)
-            let isItalic = traits.contains(.italicFontMask)
-            let isMono = current.fontDescriptor.symbolicTraits.contains(.monoSpace)
-            let size = targetLevel == 0 ? LogRichTextStyle.fontSize : LogRichTextStyle.headingFont(level: targetLevel).pointSize
-            var next: NSFont
-            if isMono {
-                next = LogRichTextStyle.monoFont(size: targetLevel == 0 ? LogRichTextStyle.fontSize : size, bold: targetLevel > 0, italic: isItalic)
-            } else {
-                next = targetLevel == 0 ? LogRichTextStyle.baseFont() : LogRichTextStyle.headingFont(level: targetLevel)
-            }
-            if isItalic { next = manager.convert(next, toHaveTrait: .italicFontMask) }
-            storage.addAttribute(.font, value: next, range: subRange)
-            storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: subRange)
-        }
-        storage.endEditing()
-        textView.didChangeText()
-    }
-
     /// 设置当前段落/选区对齐方式
     func setAlignment(_ alignment: NSTextAlignment) {
         guard let textView, let storage = textView.textStorage else { return }
@@ -449,26 +403,16 @@ final class LogRichTextController {
 final class LogTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
 
-    /// 插入点高度跟随当前字体行高，不包含段落行距，与工作笔记光标视觉一致
+    /// 与工作笔记保持一致：36px 高、4px 宽，空日志和输入后的光标不再跳变。
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
-        super.drawInsertionPoint(in: caretRect(for: rect), color: color, turnedOn: flag)
+        super.drawInsertionPoint(in: caretRect(for: rect), color: .labelColor, turnedOn: flag)
     }
 
     private func caretRect(for rect: NSRect) -> NSRect {
-        let font = currentCaretFont()
-        let desiredHeight = ceil(NSLayoutManager().defaultLineHeight(for: font))
-        guard rect.height > desiredHeight else { return rect }
-        return NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: desiredHeight)
-    }
-
-    private func currentCaretFont() -> NSFont {
-        let selection = selectedRange()
-        if let storage = textStorage,
-           selection.location < storage.length,
-           let font = storage.attribute(.font, at: selection.location, effectiveRange: nil) as? NSFont {
-            return font
-        }
-        return (typingAttributes[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
+        let height: CGFloat = 36
+        let width: CGFloat = 4
+        let y = rect.midY - height / 2
+        return NSRect(x: rect.minX, y: y, width: width, height: height)
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -565,7 +509,7 @@ final class LogTextView: NSTextView {
     }
 }
 
-/// 轻量富文本日志编辑器（NSTextView），支持加粗、斜体、下划线、标题、列表
+/// 轻量富文本日志编辑器（NSTextView），支持常用文本格式与列表
 struct LogRichTextEditor: NSViewRepresentable {
     let initialHTML: String
     let initialPlain: String

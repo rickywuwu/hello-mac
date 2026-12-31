@@ -26,23 +26,19 @@ struct SettingsView: View {
                     .foregroundStyle(helloText)
 
                 section("关于") {
-                    HStack(spacing: 14) {
-                        Image(nsImage: NSApp.applicationIconImage)
-                            .resizable()
-                            .interpolation(.high)
-                            .frame(width: 54, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 2)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Hello")
-                                .font(.system(size: 21, weight: .bold, design: .rounded))
-                                .foregroundStyle(helloText)
-                            Text("版本 \(AppInfo.versionLabel)")
-                                .font(.system(size: 13))
-                                .foregroundStyle(helloSecondary)
-                        }
-                        Spacer()
+                    VStack(spacing: 8) {
+                        HelloBrandMarkView(size: 64)
+                        Text("Hello")
+                            .font(.system(size: 21, weight: .bold, design: .rounded))
+                            .foregroundStyle(helloText)
+                        Text("Author: Ricky")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(helloSecondary)
+                        Text("版本 \(AppInfo.versionLabel)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(helloSecondary)
                     }
+                    .frame(maxWidth: .infinity)
                 }
 
                 section("外观") {
@@ -74,20 +70,20 @@ struct SettingsView: View {
                             }
                     }
                     HStack(spacing: 12) {
-                        Text("快捷链接快捷键").frame(width: 120, alignment: .leading)
+                        Text("快捷链接唤起").frame(width: 120, alignment: .leading)
                         Picker("", selection: Binding(get: { model.quickLinkHotkey }, set: { value in
                             Task {
                                 let ok = await model.setQuickLinkHotkey(value)
                                 if !ok { model.showToast("该快捷键已被占用，已保留原绑定") }
                             }
                         })) {
-                            ForEach(HotKeyOption.allCases) { option in
+                            ForEach(QuickLinkModifierOption.allCases) { option in
                                 Text(option.label).tag(option.rawValue)
                             }
                         }
                         .labelsHidden()
-                        .frame(width: 190)
-                        Text("前台双击 Command 也可唤起")
+                        .frame(width: 210)
+                        Text("前台、后台统一使用同一快捷键")
                             .font(.system(size: 12.5))
                             .foregroundStyle(helloSecondary)
                     }

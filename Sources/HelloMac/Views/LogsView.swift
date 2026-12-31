@@ -30,6 +30,7 @@ struct LogsView: View {
     @State private var saveStatus = "输入后自动保存"
     @State private var saveState = "idle"
     @State private var saveTask: Task<Void, Never>?
+    @State private var typingStatusTask: Task<Void, Never>?
     @State private var pickerDate = Date()
     @State private var showDatePicker = false
     @State private var showAddTodo = false
@@ -72,6 +73,7 @@ struct LogsView: View {
         .onDisappear {
             model.flushActiveEditor = nil
             saveTask?.cancel()
+            typingStatusTask?.cancel()
             statsBox.task?.cancel()
             statsBox.task = nil
         }
@@ -444,13 +446,14 @@ struct LogsView: View {
                 Button {
                     Task { _ = await saveCurrent(force: true) }
                 } label: {
-                    Text("保存")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 4)
+                    FloppyDiskIcon()
+                        .frame(width: 30, height: 28)
                 }
                 .buttonStyle(.borderedProminent).helloPointer()
                 .controlSize(.regular)
                 .tint(helloAccent)
+                .help("立即保存")
+                .accessibilityLabel("保存")
             }
             .padding(.horizontal, 28)
             .padding(.vertical, 16)
@@ -503,11 +506,6 @@ struct LogsView: View {
 
     private var formatToolbar: some View {
         HStack(spacing: 3) {
-            textFormatButton("正文", help: "正文") { richController.toggleHeading(level: 0) }
-            textFormatButton("H1", help: "一级标题") { richController.toggleHeading(level: 1) }
-            textFormatButton("H2", help: "二级标题") { richController.toggleHeading(level: 2) }
-            textFormatButton("H3", help: "三级标题") { richController.toggleHeading(level: 3) }
-            Divider().frame(height: 16).padding(.horizontal, 3)
             formatButton(icon: "bold", help: "加粗") { richController.toggleBold() }
             formatButton(icon: "italic", help: "斜体") { richController.toggleItalic() }
             formatButton(icon: "underline", help: "下划线") { richController.toggleUnderline() }
@@ -546,28 +544,22 @@ struct LogsView: View {
         .disabled(isLoading)
     }
 
-    private func textFormatButton(_ title: String, help: String, action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            richController.focus()
-        } label: {
-            Text(title)
-                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(helloSecondary)
-                .frame(minWidth: 26, minHeight: 26)
-                .padding(.horizontal, title == "正文" ? 4 : 1)
-                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
-        }
-        .buttonStyle(.plain).helloPointer()
-        .help(help)
-        .disabled(isLoading)
-    }
-
     private func markDirty() {
         flushBox.isDirty = true
+        typingStatusTask?.cancel()
         if saveState != "typing" {
             saveStatus = "正在输入…"
             saveState = "typing"
+        }
+        let editSeq = flushBox.editSeq
+        typingStatusTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled,
+                  flushBox.editSeq == editSeq,
+                  flushBox.isDirty else { return }
+            saveStatus = "等待自动保存"
+            saveState = "waiting"
+            typingStatusTask = nil
         }
         scheduleAutoSave()
         scheduleStatsRefresh()
@@ -601,6 +593,8 @@ struct LogsView: View {
 
     private func load(date: String) async {
         saveTask?.cancel()
+        typingStatusTask?.cancel()
+        typingStatusTask = nil
         statsBox.task?.cancel()
         statsBox.task = nil
         isLoading = true
@@ -638,6 +632,8 @@ struct LogsView: View {
     private func saveCurrent(force: Bool) async -> Bool {
         let date = loadedDate.isEmpty ? selectedDate : loadedDate
         guard date == selectedDate || force else { return true }
+        typingStatusTask?.cancel()
+        typingStatusTask = nil
         let snapshot = richController.snapshot()
         let seqAtStart = flushBox.editSeq
         saveStatus = "正在保存…"
@@ -877,6 +873,30 @@ struct LogsView: View {
         } else {
             pickerDate = DateHelper.date(fromKey: selectedDate) ?? Date()
         }
+    }
+}
+
+/// 小尺寸软盘图标：比下载箭头更明确地表达“保存当前内容”。
+private struct FloppyDiskIcon: View {
+    var body: some View {
+        Canvas { context, size in
+            let outer = CGRect(x: 7, y: 5, width: size.width - 14, height: size.height - 10)
+            var outline = Path()
+            outline.addRoundedRect(in: outer, cornerSize: CGSize(width: 2.5, height: 2.5))
+            context.stroke(outline, with: .color(.white), lineWidth: 1.7)
+
+            var label = Path()
+            label.addRect(CGRect(x: outer.minX + 3, y: outer.minY + 1.5, width: outer.width - 6, height: 4))
+            context.stroke(label, with: .color(.white), lineWidth: 1.5)
+
+            var window = Path()
+            window.addRoundedRect(
+                in: CGRect(x: outer.minX + 4, y: outer.maxY - 7, width: outer.width - 8, height: 4.5),
+                cornerSize: CGSize(width: 1, height: 1)
+            )
+            context.stroke(window, with: .color(.white), lineWidth: 1.5)
+        }
+        .accessibilityHidden(true)
     }
 }
 

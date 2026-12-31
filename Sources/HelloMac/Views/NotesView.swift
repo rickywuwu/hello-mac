@@ -1,8 +1,6 @@
 import AppKit
-import AppKit
 import HelloMacCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct NotesView: View {
     @EnvironmentObject var model: AppModel
@@ -464,17 +462,6 @@ struct NotesView: View {
                         .fixedSize()
 
                         Spacer()
-                        Button {
-                            chooseImage()
-                        } label: {
-                            Label("插入图片", systemImage: "photo")
-                                .font(.system(size: 13))
-                                .foregroundStyle(helloSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                        }
-                        .buttonStyle(.plain).helloPointer()
-                        .help("插入图片")
                         Button(role: .destructive) {
                             showDeleteNote = true
                         } label: {
@@ -529,16 +516,6 @@ struct NotesView: View {
         return names.isEmpty ? "标签" : names.joined(separator: ", ")
     }
 
-    private func chooseImage() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.image]
-        if panel.runModal() == .OK, let url = panel.url {
-            Task { await vm.insertImage(from: url) }
-        }
-    }
 }
 
 struct NameInputSheet: View {

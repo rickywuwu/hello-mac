@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import HelloMacCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 final class NotesViewModel: ObservableObject {
@@ -48,6 +49,9 @@ final class NotesViewModel: ObservableObject {
         }
         editor.onBridgeError = { [weak self] message in
             self?.errorMessage = message
+        }
+        editor.onRequestImage = { [weak self] in
+            self?.chooseImage()
         }
     }
 
@@ -522,6 +526,18 @@ final class NotesViewModel: ObservableObject {
             }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.image]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { [weak self] in
+            await self?.insertImage(from: url)
         }
     }
 

@@ -8,14 +8,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var mainWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var quickLinkPanel: QuickLinkPanelController?
-    private let hotKey = GlobalHotKey()
     private var reminderScheduler: ReminderScheduler?
     private var statusItem: NSStatusItem?
-    private var doubleCommandMonitor: Any?
+    private var worldClockStatusItem: NSStatusItem?
+    private var worldClockTimer: Timer?
+    private var worldClockMenuItems: [NSMenuItem] = []
+    private let worldClockZones: [(label: String, city: String, identifier: String)] = [
+        ("中国", "北京", "Asia/Shanghai"),
+        ("韩国", "首尔", "Asia/Seoul"),
+        ("美西", "洛杉矶", "America/Los_Angeles"),
+    ]
+    private var doubleModifierLocalMonitor: Any?
+    private var doubleModifierGlobalMonitor: Any?
     private var keyResetMonitor: Any?
-    private var commandDown = false
-    private var commandDownAt: TimeInterval = 0
-    private var lastCommandReleaseAt: TimeInterval?
+    private var modifierTapOption = QuickLinkModifierOption.default
+    private var modifierDown = false
+    private var modifierDownAt: TimeInterval = 0
+    private var lastModifierReleaseAt: TimeInterval?
     private var terminating = false
     private var hideObserver: NSObjectProtocol?
     private var terminateTimeoutWorkItem: DispatchWorkItem?
@@ -38,18 +47,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.showMainWindow()
             }
             model.hotKeyUpdater = { [weak self] shortcut in
-                self?.registerHotKey(shortcut) ?? false
+                self?.configureQuickLinkShortcut(shortcut) ?? false
             }
             buildMenu()
             buildStatusItem()
+            buildWorldClockStatusItem()
             showMainWindow()
-            installDoubleCommandMonitor()
+            installDoubleModifierMonitor()
             hideObserver = NotificationCenter.default.addObserver(forName: NSApplication.didHideNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in _ = await self?.model?.flushActiveEditor?() }
             }
             Task { @MainActor in
                 await model.bootstrap()
-                _ = registerHotKey(model.quickLinkHotkey)
+                _ = configureQuickLinkShortcut(model.quickLinkHotkey)
                 scheduler.start()
                 if ProcessInfo.processInfo.environment["HELLO_OPEN_QUICK_PANEL"] == "1" {
                     quickLinkPanel?.show()
@@ -113,11 +123,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         OperationLog.shared.record(module: "启动", action: "退出")
         OperationLog.shared.flush()
+        worldClockTimer?.invalidate()
+        worldClockTimer = nil
         if let hideObserver {
             NotificationCenter.default.removeObserver(hideObserver)
         }
-        if let doubleCommandMonitor {
-            NSEvent.removeMonitor(doubleCommandMonitor)
+        if let doubleModifierLocalMonitor {
+            NSEvent.removeMonitor(doubleModifierLocalMonitor)
+        }
+        if let doubleModifierGlobalMonitor {
+            NSEvent.removeMonitor(doubleModifierGlobalMonitor)
         }
         if let keyResetMonitor {
             NSEvent.removeMonitor(keyResetMonitor)
@@ -285,62 +300,136 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         statusItem = item
     }
 
-    private func registerHotKey(_ shortcut: String) -> Bool {
-        hotKey.setShortcut(shortcut) { [weak self] in
-            Task { @MainActor in
-                self?.quickLinkPanel?.toggle()
+    /// 在菜单栏直接展示三地的小时和分钟；点击后用原生菜单查看地点与日期，避免再占用一个窗口。
+    private func buildWorldClockStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        guard let button = item.button else { return }
+        if let image = NSImage(systemSymbolName: "clock", accessibilityDescription: "世界时间") {
+            image.isTemplate = true
+            button.image = image
+            button.imagePosition = .imageLeading
+        }
+        button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        button.toolTip = "中国、韩国、美西当前时间"
+        button.setAccessibilityLabel("世界时间")
+
+        let menu = NSMenu(title: "世界时间")
+        menu.autoenablesItems = false
+        let title = NSMenuItem(title: "世界时间", action: nil, keyEquivalent: "")
+        title.isEnabled = false
+        menu.addItem(title)
+        for _ in worldClockZones {
+            let row = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+            row.isEnabled = false
+            worldClockMenuItems.append(row)
+            menu.addItem(row)
+        }
+        menu.addItem(.separator())
+        let show = menu.addItem(withTitle: "显示 Hello", action: #selector(showMainWindowAction), keyEquivalent: "")
+        show.target = self
+        let quickLinks = menu.addItem(withTitle: "快捷链接", action: #selector(openQuickLinksAction), keyEquivalent: "")
+        quickLinks.target = self
+        item.menu = menu
+        worldClockStatusItem = item
+        updateWorldClock()
+        worldClockTimer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateWorldClock()
             }
+        }
+        if let worldClockTimer {
+            RunLoop.main.add(worldClockTimer, forMode: .common)
         }
     }
 
-    private func installDoubleCommandMonitor() {
-        doubleCommandMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            Task { @MainActor in self?.handleFlagsChanged(event) }
+    private func updateWorldClock() {
+        let now = Date()
+        let times = worldClockZones.map { zone in
+            "\(shortClockLabel(for: zone.identifier, date: now))"
+        }
+        worldClockStatusItem?.button?.title = times.joined(separator: "  ")
+        worldClockStatusItem?.button?.setAccessibilityValue(times.joined(separator: "，"))
+        for (index, zone) in worldClockZones.enumerated() where index < worldClockMenuItems.count {
+            let time = shortClockLabel(for: zone.identifier, date: now)
+            let date = dateLabel(for: zone.identifier, date: now)
+            worldClockMenuItems[index].title = "\(zone.label) · \(zone.city)    \(time)  \(date)"
+        }
+    }
+
+    private func shortClockLabel(for identifier: String, date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: identifier)
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    private func dateLabel(for identifier: String, date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: identifier)
+        formatter.dateFormat = "M月d日 EEEE"
+        return formatter.string(from: date)
+    }
+
+    private func configureQuickLinkShortcut(_ shortcut: String) -> Bool {
+        guard let option = QuickLinkModifierOption(rawValue: shortcut) else { return false }
+        modifierTapOption = option
+        resetModifierTap()
+        return true
+    }
+
+    private func installDoubleModifierMonitor() {
+        doubleModifierLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            Task { @MainActor in self?.handleModifierFlagsChanged(event) }
             return event
+        }
+        // Hello 退到后台后由全局 monitor 接收同一类 flagsChanged 事件，仍调用同一个处理函数。
+        doubleModifierGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            Task { @MainActor in self?.handleModifierFlagsChanged(event) }
         }
         keyResetMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            Task { @MainActor in self?.resetCommandTap() }
+            Task { @MainActor in self?.resetModifierTap() }
             return event
         }
     }
 
-    private func resetCommandTap() {
-        commandDown = false
-        lastCommandReleaseAt = nil
+    private func resetModifierTap() {
+        modifierDown = false
+        lastModifierReleaseAt = nil
     }
 
-    private func handleFlagsChanged(_ event: NSEvent) {
+    private func handleModifierFlagsChanged(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if let window = mainWindow, window.isKeyWindow, window.isVisible == false {
-            resetCommandTap()
-            return
-        }
-        let isCommandKey = event.keyCode == 55 || event.keyCode == 54
-        if flags == .command && isCommandKey {
-            if !commandDown {
-                commandDown = true
-                commandDownAt = event.timestamp
+        let option = modifierTapOption
+        guard option.keyCodes.contains(event.keyCode) else { return }
+        if flags == option.flags {
+            if !modifierDown {
+                modifierDown = true
+                modifierDownAt = event.timestamp
             }
             return
         }
-        if flags.isEmpty && commandDown {
+        if flags.isEmpty && modifierDown {
             let now = event.timestamp
-            let shortPress = now - commandDownAt <= 0.6
-            commandDown = false
+            let shortPress = now - modifierDownAt <= 0.6
+            modifierDown = false
             if shortPress {
-                if let last = lastCommandReleaseAt, now - last <= 0.35 {
-                    lastCommandReleaseAt = nil
+                if let last = lastModifierReleaseAt, now - last <= 0.35 {
+                    lastModifierReleaseAt = nil
                     quickLinkPanel?.toggle()
                 } else {
-                    lastCommandReleaseAt = now
+                    lastModifierReleaseAt = now
                 }
             } else {
-                lastCommandReleaseAt = nil
+                lastModifierReleaseAt = nil
             }
             return
         }
-        if flags != .command {
-            resetCommandTap()
+        if flags != option.flags {
+            resetModifierTap()
         }
     }
 }
