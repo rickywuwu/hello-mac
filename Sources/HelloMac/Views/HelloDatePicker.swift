@@ -213,21 +213,14 @@ struct HelloDateTimePanel: View {
         return Calendar.current.component(.minute, from: time.wrappedValue)
     }
 
-    private var minuteOptions: [Int] {
-        Array(0...59)
-    }
-
-    private var hourBinding: Binding<Int> {
+    /// 原生时间选择器绑定：直接按小时/分钟写回时间，支持键盘输入与步进微调
+    private var timePickerBinding: Binding<Date> {
         Binding(
-            get: { hour },
-            set: { setTime(hour: $0, minute: minute) }
-        )
-    }
-
-    private var minuteBinding: Binding<Int> {
-        Binding(
-            get: { minute },
-            set: { setTime(hour: hour, minute: $0) }
+            get: { time?.wrappedValue ?? date },
+            set: { newValue in
+                let components = Calendar.current.dateComponents([.hour, .minute], from: newValue)
+                setTime(hour: components.hour ?? 0, minute: components.minute ?? 0)
+            }
         )
     }
 
@@ -271,38 +264,18 @@ struct HelloDateTimePanel: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(helloText)
                     Spacer()
-                    HStack(spacing: 6) {
-                        Picker("时", selection: hourBinding) {
-                            ForEach(0..<24, id: \.self) { value in
-                                Text(String(format: "%02d", value)).tag(value)
-                            }
-                        }
+                    DatePicker("时间", selection: timePickerBinding, displayedComponents: .hourAndMinute)
                         .labelsHidden()
-                        .pickerStyle(.menu)
+                        .datePickerStyle(.stepperField)
                         .controlSize(.large)
-                        .frame(width: 78)
+                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                        .fixedSize()
                         .helloPointer()
-
-                        Text("时")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(helloSecondary)
-
-                        Picker("分", selection: minuteBinding) {
-                            ForEach(minuteOptions, id: \.self) { value in
-                                Text(String(format: "%02d", value)).tag(value)
-                            }
-                        }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .controlSize(.large)
-                        .frame(width: 78)
-                        .helloPointer()
-
-                        Text("分")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(helloSecondary)
-                    }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(helloBorder, lineWidth: 1))
 
                 HStack(spacing: 8) {
                     ForEach(timePresets, id: \.self) { total in
