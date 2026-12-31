@@ -31,6 +31,7 @@ struct LogsView: View {
     @State private var saveState = "idle"
     @State private var saveTask: Task<Void, Never>?
     @State private var typingStatusTask: Task<Void, Never>?
+    @State private var saveHovering = false
     @State private var pickerDate = Date()
     @State private var showDatePicker = false
     @State private var showAddTodo = false
@@ -446,12 +447,16 @@ struct LogsView: View {
                 Button {
                     Task { _ = await saveCurrent(force: true) }
                 } label: {
-                    FloppyDiskIcon()
-                        .frame(width: 30, height: 28)
+                    SaveFloppyIcon(color: saveHovering ? helloText : helloSecondary)
+                        .frame(width: 15, height: 15)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderedProminent).helloPointer()
-                .controlSize(.regular)
-                .tint(helloAccent)
+                .buttonStyle(.plain)
+                .helloPointer()
+                .onHover { saveHovering = $0 }
+                .animation(.easeOut(duration: 0.12), value: saveHovering)
+                .disabled(isLoading)
                 .help("立即保存")
                 .accessibilityLabel("保存")
             }
@@ -876,25 +881,57 @@ struct LogsView: View {
     }
 }
 
-/// 小尺寸软盘图标：比下载箭头更明确地表达“保存当前内容”。
-private struct FloppyDiskIcon: View {
+/// 无底色的线框软盘图标，明确表达“保存”，作为顶栏的辅助操作。
+private struct SaveFloppyIcon: View {
+    let color: Color
+
     var body: some View {
         Canvas { context, size in
-            let outer = CGRect(x: 7, y: 5, width: size.width - 14, height: size.height - 10)
+            let width = size.width
+            let height = size.height
+            let lineWidth = max(1.2, width * 0.085)
+            let half = lineWidth / 2
+            let radius = width * 0.14
+            let cut = width * 0.27
+            let shading = GraphicsContext.Shading.color(color)
+
             var outline = Path()
-            outline.addRoundedRect(in: outer, cornerSize: CGSize(width: 2.5, height: 2.5))
-            context.stroke(outline, with: .color(.white), lineWidth: 1.7)
-
-            var label = Path()
-            label.addRect(CGRect(x: outer.minX + 3, y: outer.minY + 1.5, width: outer.width - 6, height: 4))
-            context.stroke(label, with: .color(.white), lineWidth: 1.5)
-
-            var window = Path()
-            window.addRoundedRect(
-                in: CGRect(x: outer.minX + 4, y: outer.maxY - 7, width: outer.width - 8, height: 4.5),
-                cornerSize: CGSize(width: 1, height: 1)
+            outline.move(to: CGPoint(x: radius, y: half))
+            outline.addLine(to: CGPoint(x: width - cut, y: half))
+            outline.addLine(to: CGPoint(x: width - half, y: cut))
+            outline.addLine(to: CGPoint(x: width - half, y: height - radius))
+            outline.addQuadCurve(
+                to: CGPoint(x: width - radius, y: height - half),
+                control: CGPoint(x: width - half, y: height - half)
             )
-            context.stroke(window, with: .color(.white), lineWidth: 1.5)
+            outline.addLine(to: CGPoint(x: radius, y: height - half))
+            outline.addQuadCurve(
+                to: CGPoint(x: half, y: height - radius),
+                control: CGPoint(x: half, y: height - half)
+            )
+            outline.addLine(to: CGPoint(x: half, y: radius))
+            outline.addQuadCurve(
+                to: CGPoint(x: radius, y: half),
+                control: CGPoint(x: half, y: half)
+            )
+            context.stroke(
+                outline,
+                with: shading,
+                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
+            )
+
+            let upperLabel = CGRect(x: width * 0.27, y: half, width: width * 0.40, height: height * 0.27)
+            context.stroke(
+                Path(roundedRect: upperLabel, cornerRadius: width * 0.04),
+                with: shading,
+                style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round)
+            )
+            let lowerLabel = CGRect(x: width * 0.26, y: height * 0.58, width: width * 0.48, height: height * 0.26)
+            context.stroke(
+                Path(roundedRect: lowerLabel, cornerRadius: width * 0.05),
+                with: shading,
+                style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round)
+            )
         }
         .accessibilityHidden(true)
     }
