@@ -235,10 +235,6 @@ struct CalendarView: View {
         }
     }
 
-    private func occurrenceColor(_ occurrence: ItemOccurrence) -> Color {
-        occurrence.kind == .todo ? helloAccent : eventColor
-    }
-
     private func dayCell(_ cell: (key: String, day: Int, inMonth: Bool), dayOccurrences: [ItemOccurrence]) -> some View {
         let todoCount = dayOccurrences.filter { $0.kind == .todo }.count
         let eventCount = dayOccurrences.filter { $0.kind == .event }.count

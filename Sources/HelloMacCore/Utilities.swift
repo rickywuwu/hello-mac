@@ -267,27 +267,6 @@ public enum TextUtilities {
         return result
     }
 
-    public static func replaceAssetReferences(in html: String, using transform: (String) -> String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: "hello-asset://([A-Za-z0-9_-]+)") else { return html }
-        let ns = html as NSString
-        var result = ""
-        var location = 0
-        for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            if match.range.location > location {
-                result += ns.substring(with: NSRange(location: location, length: match.range.location - location))
-            }
-            if match.numberOfRanges > 1 {
-                let id = ns.substring(with: match.range(at: 1))
-                result += transform(id)
-            }
-            location = match.range.location + match.range.length
-        }
-        if location < ns.length {
-            result += ns.substring(with: NSRange(location: location, length: ns.length - location))
-        }
-        return result
-    }
-
     public static func isValidQuickLinkURL(_ input: String) -> Bool {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         // 允许 uTools 风格的 {query} 搜索模板占位符，校验时用临时词替换

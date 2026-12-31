@@ -70,19 +70,6 @@ public enum ReminderPreset: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// 本地日期 + 可选分钟偏移（0...1439）
-public struct LocalDateTime: Equatable, Hashable, Sendable {
-    public var date: String
-    public var minutes: Int?
-
-    public init(date: String, minutes: Int? = nil) {
-        self.date = date
-        self.minutes = minutes
-    }
-
-    public var isAllDay: Bool { minutes == nil }
-}
-
 /// 工作日志
 public struct LogRecord: Identifiable, Equatable, Sendable {
     public var date: String

@@ -38,12 +38,6 @@ public final class Repository: @unchecked Sendable {
         }
     }
 
-    public func setting(_ key: String, fallback: String = "") async throws -> String {
-        try await database.async { db in
-            try db.query("SELECT value FROM settings WHERE key = ?;", [.text(key)]) { $0.text(0) }.first ?? fallback
-        }
-    }
-
     public func setSetting(_ key: String, value: String) async throws {
         try await database.async { db in
             try db.execute("INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;", [.text(key), .text(value)])
@@ -363,14 +357,6 @@ public final class Repository: @unchecked Sendable {
     }
 
     public func asset(id: String) async throws -> (mime: String, data: Data)? {
-        try await database.async { db in
-            try db.query("SELECT mime, blob FROM note_assets WHERE id = ?;", [.text(id)]) { row in
-                (row.text(0), row.optionalBlob(1) ?? Data())
-            }.first
-        }
-    }
-
-    public func syncAsset(id: String, mime: String, data: Data) async throws -> (mime: String, data: Data)? {
         try await database.async { db in
             try db.query("SELECT mime, blob FROM note_assets WHERE id = ?;", [.text(id)]) { row in
                 (row.text(0), row.optionalBlob(1) ?? Data())

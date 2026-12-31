@@ -13,11 +13,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var worldClockStatusItem: NSStatusItem?
     private var worldClockTimer: Timer?
     private var worldClockMenuItems: [NSMenuItem] = []
-    private let worldClockZones: [(label: String, city: String, identifier: String)] = [
-        ("中国", "北京", "Asia/Shanghai"),
-        ("韩国", "首尔", "Asia/Seoul"),
-        ("美西", "洛杉矶", "America/Los_Angeles"),
-    ]
     private var doubleModifierLocalMonitor: Any?
     private var doubleModifierGlobalMonitor: Any?
     private var keyResetMonitor: Any?
@@ -318,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let title = NSMenuItem(title: "世界时间", action: nil, keyEquivalent: "")
         title.isEnabled = false
         menu.addItem(title)
-        for _ in worldClockZones {
+        for _ in WorldClockReading.readings(at: Date()) {
             let row = NSMenuItem(title: "", action: nil, keyEquivalent: "")
             row.isEnabled = false
             worldClockMenuItems.append(row)
@@ -343,35 +338,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateWorldClock() {
-        let now = Date()
-        let times = worldClockZones.map { zone in
-            "\(shortClockLabel(for: zone.identifier, date: now))"
-        }
+        let readings = WorldClockReading.readings(at: Date())
+        let times = readings.map(\.time)
         worldClockStatusItem?.button?.title = times.joined(separator: "  ")
-        worldClockStatusItem?.button?.setAccessibilityValue(times.joined(separator: "，"))
-        for (index, zone) in worldClockZones.enumerated() where index < worldClockMenuItems.count {
-            let time = shortClockLabel(for: zone.identifier, date: now)
-            let date = dateLabel(for: zone.identifier, date: now)
-            worldClockMenuItems[index].title = "\(zone.label) · \(zone.city)    \(time)  \(date)"
+        worldClockStatusItem?.button?.setAccessibilityValue(
+            readings.map { "\($0.city) \($0.time)" }.joined(separator: "，")
+        )
+        for (index, reading) in readings.enumerated() where index < worldClockMenuItems.count {
+            worldClockMenuItems[index].title = "\(reading.region) · \(reading.city)    \(reading.time)  \(reading.date)"
         }
-    }
-
-    private func shortClockLabel(for identifier: String, date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: identifier)
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
-    }
-
-    private func dateLabel(for identifier: String, date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(identifier: identifier)
-        formatter.dateFormat = "M月d日 EEEE"
-        return formatter.string(from: date)
     }
 
     private func configureQuickLinkShortcut(_ shortcut: String) -> Bool {

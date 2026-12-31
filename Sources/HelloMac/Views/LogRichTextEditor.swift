@@ -418,32 +418,68 @@ final class LogTextView: NSTextView {
         return NSRect(x: rect.minX, y: y, width: width, height: height)
     }
 
-    /// 空文档时系统插入点不经过 `drawInsertionPoint` 而直接使用行高，因此临时将行距设为 0；
-    /// 输入首字后恢复 1.75 倍行距，确保空文档与输入后的光标同为 18pt。
-    func refreshEmptyParagraphSpacing() {
-        let isEmpty = (textStorage?.length ?? 0) == 0
+    /// 空文档或空段落时，系统插入点会直接按段落行高绘制而绕过自定义绘制；
+    /// 因此空段落使用 0 行距（18pt 行高），输入文字后恢复 1.75 倍行距。
+    private func applyCaretTypingStyle(isEmptyParagraph: Bool) {
         let currentAlignment = (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural
-        let typingStyle = LogRichTextStyle.paragraphStyle(
-            alignment: isEmpty ? .natural : currentAlignment,
-            spacing: isEmpty ? 0 : LogRichTextStyle.lineSpacing
-        )
-        defaultParagraphStyle = LogRichTextStyle.paragraphStyle(spacing: isEmpty ? 0 : LogRichTextStyle.lineSpacing)
+        let spacing: CGFloat = isEmptyParagraph ? 0 : LogRichTextStyle.lineSpacing
+        let style = LogRichTextStyle.paragraphStyle(alignment: isEmptyParagraph ? .natural : currentAlignment, spacing: spacing)
+        defaultParagraphStyle = LogRichTextStyle.paragraphStyle(spacing: spacing)
         var attrs = typingAttributes
         if attrs[.font] == nil { attrs[.font] = LogRichTextStyle.baseFont() }
         if attrs[.foregroundColor] == nil { attrs[.foregroundColor] = NSColor.labelColor }
-        attrs[.paragraphStyle] = typingStyle
+        attrs[.paragraphStyle] = style
         typingAttributes = attrs
-        guard !isEmpty, let storage = textStorage else { return }
-        let full = NSRange(location: 0, length: storage.length)
-        var fixes: [(NSRange, NSTextAlignment)] = []
-        storage.enumerateAttribute(.paragraphStyle, in: full, options: []) { value, range, _ in
-            let current = value as? NSParagraphStyle
-            if current?.lineSpacing ?? 0 != LogRichTextStyle.lineSpacing {
-                fixes.append((range, current?.alignment ?? .natural))
-            }
+    }
+
+    private func isCaretParagraphEmpty(_ nsString: NSString) -> Bool {
+        if nsString.length == 0 { return true }
+        let location = min(max(selectedRange().location, 0), nsString.length)
+        if location == nsString.length, nsString.character(at: nsString.length - 1) == 10 {
+            return true
         }
-        for (range, alignment) in fixes {
-            storage.addAttribute(.paragraphStyle, value: LogRichTextStyle.paragraphStyle(alignment: alignment), range: range)
+        let probe = min(location, nsString.length - 1)
+        let lineRange = nsString.lineRange(for: NSRange(location: probe, length: 0))
+        let hasNewline = lineRange.length > 0 && nsString.character(at: NSMaxRange(lineRange) - 1) == 10
+        let contentLength = lineRange.length - (hasNewline ? 1 : 0)
+        let content = nsString.substring(with: NSRange(location: lineRange.location, length: contentLength))
+        return content.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// 移动光标时更新当前空段落样式，避免回车到新空行或末尾空行时插入点变大。
+    func refreshCaretParagraphStyle() {
+        let nsString = string as NSString
+        applyCaretTypingStyle(isEmptyParagraph: isCaretParagraphEmpty(nsString))
+    }
+
+    func refreshEmptyParagraphSpacing() {
+        let nsString = string as NSString
+        applyCaretTypingStyle(isEmptyParagraph: isCaretParagraphEmpty(nsString))
+        guard let storage = textStorage, storage.length > 0 else { return }
+        var fixes: [(NSRange, NSTextAlignment, CGFloat)] = []
+        var cursor = 0
+        while cursor < storage.length {
+            let lineRange = nsString.lineRange(for: NSRange(location: cursor, length: 0))
+            let hasNewline = lineRange.length > 0 && nsString.character(at: NSMaxRange(lineRange) - 1) == 10
+            let contentLength = lineRange.length - (hasNewline ? 1 : 0)
+            let content = nsString.substring(with: NSRange(location: lineRange.location, length: contentLength))
+            let desiredSpacing: CGFloat = content.trimmingCharacters(in: .whitespaces).isEmpty
+                ? 0
+                : LogRichTextStyle.lineSpacing
+            let current = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle
+            if current?.lineSpacing ?? 0 != desiredSpacing {
+                fixes.append((lineRange, current?.alignment ?? .natural, desiredSpacing))
+            }
+            let next = NSMaxRange(lineRange)
+            if next <= cursor { break }
+            cursor = next
+        }
+        for (range, alignment, spacing) in fixes {
+            storage.addAttribute(
+                .paragraphStyle,
+                value: LogRichTextStyle.paragraphStyle(alignment: alignment, spacing: spacing),
+                range: range
+            )
         }
     }
 
@@ -513,6 +549,7 @@ final class LogTextView: NSTextView {
                 didChangeText()
                 setSelectedRange(NSRange(location: lineStart, length: 0))
                 typingAttributes = LogRichTextStyle.baseAttributes()
+                refreshEmptyParagraphSpacing()
                 return
             }
             var attrs = LogRichTextStyle.baseAttributes()
@@ -531,6 +568,7 @@ final class LogTextView: NSTextView {
             let newCaret = safeCaret + (insertion.string as NSString).length
             setSelectedRange(NSRange(location: newCaret, length: 0))
             typingAttributes = attrs
+            refreshEmptyParagraphSpacing()
             return
         }
         super.insertNewline(sender)
@@ -645,6 +683,10 @@ struct LogRichTextEditor: NSViewRepresentable {
             guard !isLoading else { return }
             (notification.object as? LogTextView)?.refreshEmptyParagraphSpacing()
             onTextChange?()
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            (notification.object as? LogTextView)?.refreshCaretParagraphStyle()
         }
 
         func textDidBeginEditing(_ notification: Notification) {
