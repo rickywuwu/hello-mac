@@ -214,12 +214,7 @@ struct HelloDateTimePanel: View {
     }
 
     private var minuteOptions: [Int] {
-        var values = Array(stride(from: 0, through: 55, by: 5))
-        if !values.contains(minute) {
-            values.append(minute)
-            values.sort()
-        }
-        return values
+        Array(0...59)
     }
 
     private var hourBinding: Binding<Int> {

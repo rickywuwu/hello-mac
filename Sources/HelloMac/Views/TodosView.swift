@@ -315,6 +315,18 @@ struct TodosView: View {
         .padding(.vertical, 20)
         .background(helloSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
+        .onChange(of: dueDate) { _ in
+            if showDuePicker {
+                hasDueDate = true
+                selectedQuickDue = ""
+            }
+        }
+        .onChange(of: dueTime) { _ in
+            if showDuePicker {
+                hasDueDate = true
+                selectedQuickDue = ""
+            }
+        }
     }
 
     private var addBarDueLabel: String {
