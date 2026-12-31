@@ -20,9 +20,9 @@ enum LogRichTextStyle {
         return font
     }
 
-    static func paragraphStyle(alignment: NSTextAlignment = .natural) -> NSParagraphStyle {
+    static func paragraphStyle(alignment: NSTextAlignment = .natural, spacing: CGFloat? = nil) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = lineSpacing
+        style.lineSpacing = spacing ?? lineSpacing
         style.alignment = alignment
         return style
     }
@@ -418,6 +418,35 @@ final class LogTextView: NSTextView {
         return NSRect(x: rect.minX, y: y, width: width, height: height)
     }
 
+    /// 空文档时系统插入点不经过 `drawInsertionPoint` 而直接使用行高，因此临时将行距设为 0；
+    /// 输入首字后恢复 1.75 倍行距，确保空文档与输入后的光标同为 18pt。
+    func refreshEmptyParagraphSpacing() {
+        let isEmpty = (textStorage?.length ?? 0) == 0
+        let currentAlignment = (typingAttributes[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural
+        let typingStyle = LogRichTextStyle.paragraphStyle(
+            alignment: isEmpty ? .natural : currentAlignment,
+            spacing: isEmpty ? 0 : LogRichTextStyle.lineSpacing
+        )
+        defaultParagraphStyle = LogRichTextStyle.paragraphStyle(spacing: isEmpty ? 0 : LogRichTextStyle.lineSpacing)
+        var attrs = typingAttributes
+        if attrs[.font] == nil { attrs[.font] = LogRichTextStyle.baseFont() }
+        if attrs[.foregroundColor] == nil { attrs[.foregroundColor] = NSColor.labelColor }
+        attrs[.paragraphStyle] = typingStyle
+        typingAttributes = attrs
+        guard !isEmpty, let storage = textStorage else { return }
+        let full = NSRange(location: 0, length: storage.length)
+        var fixes: [(NSRange, NSTextAlignment)] = []
+        storage.enumerateAttribute(.paragraphStyle, in: full, options: []) { value, range, _ in
+            let current = value as? NSParagraphStyle
+            if current?.lineSpacing ?? 0 != LogRichTextStyle.lineSpacing {
+                fixes.append((range, current?.alignment ?? .natural))
+            }
+        }
+        for (range, alignment) in fixes {
+            storage.addAttribute(.paragraphStyle, value: LogRichTextStyle.paragraphStyle(alignment: alignment), range: range)
+        }
+    }
+
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
         if ok { onFocusChange?(true) }
@@ -606,6 +635,7 @@ struct LogRichTextEditor: NSViewRepresentable {
                 textView.textStorage?.setAttributedString(NSAttributedString(string: plain, attributes: attributes))
             }
             textView.typingAttributes = LogRichTextStyle.baseAttributes()
+            (textView as? LogTextView)?.refreshEmptyParagraphSpacing()
             textView.undoManager?.removeAllActions()
             let end = (textView.string as NSString).length
             textView.setSelectedRange(NSRange(location: end, length: 0))
@@ -613,6 +643,7 @@ struct LogRichTextEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard !isLoading else { return }
+            (notification.object as? LogTextView)?.refreshEmptyParagraphSpacing()
             onTextChange?()
         }
 
