@@ -403,14 +403,17 @@ final class LogRichTextController {
 final class LogTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
 
-    /// 与工作笔记保持一致：36px 高、4px 宽，空日志和输入后的光标不再跳变。
+    /// 与工作笔记一致：18pt 高、2pt 宽（2x 截图为 36px × 4px），空日志和输入后尺寸一致。
+    /// 直接绘制，避免系统的插入点绘制把高度撑回行高（28pt）。
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
-        super.drawInsertionPoint(in: caretRect(for: rect), color: .labelColor, turnedOn: flag)
+        guard flag else { return }
+        NSColor.labelColor.setFill()
+        NSBezierPath(rect: caretRect(for: rect)).fill()
     }
 
     private func caretRect(for rect: NSRect) -> NSRect {
-        let height: CGFloat = 36
-        let width: CGFloat = 4
+        let height: CGFloat = 18
+        let width: CGFloat = 2
         let y = rect.midY - height / 2
         return NSRect(x: rect.minX, y: y, width: width, height: height)
     }
