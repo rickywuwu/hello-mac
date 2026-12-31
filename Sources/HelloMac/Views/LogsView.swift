@@ -345,88 +345,107 @@ struct LogsView: View {
     private var editorPane: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                Button { Task { await requestDateChange(to: DateHelper.addDays(-1, to: selectedDate)) } } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain).helloPointer()
-                .foregroundStyle(helloSecondary)
-                .help("前一天")
-
-                Text(DateHelper.displayDate(selectedDate))
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(helloText)
-                    .lineLimit(1)
-
-                Button { Task { await requestDateChange(to: DateHelper.addDays(1, to: selectedDate)) } } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .frame(width: 30, height: 30)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain).helloPointer()
-                .foregroundStyle(helloSecondary)
-                .help("后一天")
-
-                Button {
-                    showDatePicker.toggle()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "calendar")
-                            .font(.system(size: 12.5, weight: .medium))
-                        Text(LogsView.cachedDisplayShort(selectedDate))
-                            .font(.system(size: 13, weight: .medium))
+                HStack(spacing: 0) {
+                    Button {
+                        Task { await requestDateChange(to: DateHelper.addDays(-1, to: selectedDate)) }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(helloSecondary)
+                            .frame(width: 34, height: 36)
+                            .contentShape(Rectangle())
                     }
-                    .foregroundStyle(helloText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).helloPointer()
-                .help("选择日期")
-                .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Text("选择日期")
-                                .font(.system(size: 18, weight: .bold))
+                    .buttonStyle(.plain).helloPointer()
+                    .help("前一天")
+
+                    Rectangle()
+                        .fill(helloBorder)
+                        .frame(width: 1, height: 16)
+                        .accessibilityHidden(true)
+
+                    Button {
+                        showDatePicker.toggle()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "calendar")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(helloSecondary)
+                            Text(DateHelper.displayDate(selectedDate))
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(helloText)
-                            Spacer()
-                            Text(DateHelper.displayDate(DateHelper.key(from: pickerDate)))
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(helloAccent)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(helloSecondary.opacity(0.8))
                         }
-
-                        HelloMonthCalendar(
-                            selection: $pickerDate,
-                            markerKeys: Set(model.logs.map(\.date))
-                        )
-
-                        HStack(spacing: 8) {
-                            HelloQuickDateChip(title: "昨天") { setPickerDate(offsetDays: -1) }
-                            HelloQuickDateChip(title: "今天") { setPickerDate(key: DateHelper.todayKey()) }
-                            HelloQuickDateChip(title: "明天") { setPickerDate(offsetDays: 1) }
-                            Spacer()
-                        }
-
-                        Divider()
-
-                        HStack {
-                            Spacer()
-                            Button("完成") { showDatePicker = false }
-                                .buttonStyle(.borderedProminent)
-                                .tint(helloAccent)
-                                .controlSize(.small)
-                                .helloPointer()
-                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 36)
+                        .contentShape(Rectangle())
                     }
-                    .padding(20)
-                    .frame(width: 410)
-                    .background(helloSurface)
+                    .buttonStyle(.plain).helloPointer()
+                    .help("选择日期")
+                    .popover(isPresented: $showDatePicker, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack {
+                                Text("选择日期")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(helloText)
+                                Spacer()
+                                Text(DateHelper.displayDate(DateHelper.key(from: pickerDate)))
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(helloAccent)
+                            }
+
+                            HelloMonthCalendar(
+                                selection: $pickerDate,
+                                markerKeys: Set(model.logs.map(\.date))
+                            )
+
+                            HStack(spacing: 8) {
+                                HelloQuickDateChip(title: "昨天") { setPickerDate(offsetDays: -1) }
+                                HelloQuickDateChip(title: "今天") { setPickerDate(key: DateHelper.todayKey()) }
+                                HelloQuickDateChip(title: "明天") { setPickerDate(offsetDays: 1) }
+                                Spacer()
+                            }
+
+                            Divider()
+
+                            HStack {
+                                Spacer()
+                                Button("完成") { showDatePicker = false }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(helloAccent)
+                                    .controlSize(.small)
+                                    .helloPointer()
+                            }
+                        }
+                        .padding(20)
+                        .frame(width: 410)
+                        .background(helloSurface)
+                    }
+
+                    Rectangle()
+                        .fill(helloBorder)
+                        .frame(width: 1, height: 16)
+                        .accessibilityHidden(true)
+
+                    Button {
+                        Task { await requestDateChange(to: DateHelper.addDays(1, to: selectedDate)) }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(helloSecondary)
+                            .frame(width: 34, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).helloPointer()
+                    .help("后一天")
                 }
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(helloBorder, lineWidth: 1)
+                )
 
                 Spacer()
 
