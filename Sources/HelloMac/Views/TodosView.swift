@@ -1,5 +1,6 @@
 import HelloMacCore
 import SwiftUI
+import UserNotifications
 
 private enum TodoFilter: String, CaseIterable, Identifiable {
     case all, active, completed
@@ -34,6 +35,11 @@ struct TodosView: View {
     @State private var newPriority: TodoPriority = .medium
     @State private var newImportance: TodoImportance = .normal
     @State private var selectedQuickDue = ""
+    @State private var hasDueDate = false
+    @State private var dueDate = Date()
+    @State private var dueTime = Date()
+    @State private var showDuePicker = false
+    @State private var reminderEnabled = true
     @State private var sheetTarget: CalendarSheetTarget?
     @State private var deleteTarget: TodoItem?
     @State private var errorMessage: String?
@@ -232,7 +238,16 @@ struct TodosView: View {
                     .foregroundStyle(helloSecondary)
                 ForEach(quickDueOptions) { option in
                     Button(option.title) {
-                        selectedQuickDue = selectedQuickDue == option.id ? "" : option.id
+                        if selectedQuickDue == option.id {
+                            selectedQuickDue = ""
+                            hasDueDate = false
+                        } else {
+                            selectedQuickDue = option.id
+                            let target = Date().addingTimeInterval(Double(option.hours) * 3600)
+                            dueDate = target
+                            dueTime = target
+                            hasDueDate = true
+                        }
                     }
                     .buttonStyle(.plain).helloPointer()
                     .font(.system(size: 12.5, weight: selectedQuickDue == option.id ? .semibold : .regular))
@@ -246,13 +261,76 @@ struct TodosView: View {
                     )
                     .foregroundStyle(selectedQuickDue == option.id ? helloAccent : helloSecondary)
                 }
-                Spacer()
+                Spacer(minLength: 8)
+                Button {
+                    if !hasDueDate {
+                        let now = Date()
+                        dueDate = now
+                        dueTime = now
+                    }
+                    showDuePicker = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(helloAccent)
+                        Text(hasDueDate ? addBarDueLabel : "选择日期时间")
+                            .font(.system(size: 12.5, weight: hasDueDate ? .medium : .regular))
+                            .foregroundStyle(hasDueDate ? helloText : helloSecondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(helloBorder, lineWidth: 1))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).helloPointer()
+                .popover(isPresented: $showDuePicker, arrowEdge: .bottom) {
+                    HelloDateTimePanel(
+                        title: "选择截止时间",
+                        date: $dueDate,
+                        time: $dueTime,
+                        quickDates: addBarQuickDates,
+                        onDone: {
+                            hasDueDate = true
+                            selectedQuickDue = ""
+                            showDuePicker = false
+                        }
+                    )
+                }
+                Toggle(isOn: $reminderEnabled) {
+                    Label("到期提醒", systemImage: "bell")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(hasDueDate ? helloSecondary : helloSecondary.opacity(0.55))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .helloPointer()
+                .disabled(!hasDueDate)
+                .help("截止时间到达时发送提醒")
             }
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 20)
         .background(helloSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(helloBorder).frame(height: 1) }
+    }
+
+    private var addBarDueLabel: String {
+        DateHelper.displayDateTime(
+            DateHelper.key(from: dueDate),
+            minutes: DateHelper.minutes(from: dueTime)
+        )
+    }
+
+    private var addBarQuickDates: [HelloQuickDateChoice] {
+        [
+            .day(title: "今天", offset: 0),
+            .day(title: "明天", offset: 1),
+            .nextMonday(title: "下周一"),
+            .day(title: "7 天后", offset: 7),
+        ]
     }
 
     private func todoRow(_ todo: TodoItem) -> some View {
@@ -387,18 +465,47 @@ struct TodosView: View {
     private func addTodo() async {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        var dueDate: String? = nil
+        var dueDateKey: String? = nil
         var dueMinutes: Int? = nil
-        if let option = quickDueOptions.first(where: { $0.id == selectedQuickDue }) {
-            let target = Date().addingTimeInterval(Double(option.hours) * 3600)
-            dueDate = DateHelper.key(from: target)
-            dueMinutes = DateHelper.minutes(from: target)
+        var reminderMinutes: Int? = nil
+        if hasDueDate {
+            dueDateKey = DateHelper.key(from: dueDate)
+            dueMinutes = DateHelper.minutes(from: dueTime)
+            if reminderEnabled {
+                let center = UNUserNotificationCenter.current()
+                let settings = await center.notificationSettings()
+                switch settings.authorizationStatus {
+                case .authorized, .provisional:
+                    break
+                case .denied:
+                    errorMessage = "系统通知权限未开启，无法在到点提醒。请到系统设置允许 Hello 通知，或关闭到期提醒后添加。"
+                    return
+                case .notDetermined:
+                    let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+                    if !granted {
+                        errorMessage = "系统通知权限未开启，无法在到点提醒。请到系统设置允许 Hello 通知，或关闭到期提醒后添加。"
+                        return
+                    }
+                @unknown default:
+                    break
+                }
+                reminderMinutes = 0
+            }
         }
-        let todo = TodoItem(title: trimmed, priority: newPriority, importance: newImportance, dueDate: dueDate, dueMinutes: dueMinutes)
+        let todo = TodoItem(
+            title: trimmed,
+            priority: newPriority,
+            importance: newImportance,
+            dueDate: dueDateKey,
+            dueMinutes: dueMinutes,
+            reminderMinutes: reminderMinutes
+        )
         do {
             _ = try await model.saveTodo(todo)
             newTitle = ""
             selectedQuickDue = ""
+            hasDueDate = false
+            reminderEnabled = true
         } catch {
             errorMessage = error.localizedDescription
         }

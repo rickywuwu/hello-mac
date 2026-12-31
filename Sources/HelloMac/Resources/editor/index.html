@@ -294,6 +294,7 @@
         seq: 0,
         savedSeq: 0,
         revision: 1,
+        fingerprint: '',
         dirty: false,
         loading: false
       };
@@ -408,19 +409,19 @@
         if (scrollEl) scrollEl.scrollTop = 0;
       }
 
-      function cacheEditorSnapshot(noteId, revision, notifyNative = true) {
+      function cacheEditorSnapshot(noteId, revision, fingerprint = state.fingerprint, notifyNative = true) {
         if (!noteId || !editor || !revision) return;
         try {
           const raw = JSON.stringify(editor.children);
           const nodes = JSON.parse(raw);
           snapshotCache.delete(noteId);
-          snapshotCache.set(noteId, { revision, nodes });
+          snapshotCache.set(noteId, { revision, fingerprint, nodes });
           while (snapshotCache.size > snapshotCacheLimit) {
             const oldest = snapshotCache.keys().next().value;
             snapshotCache.delete(oldest);
           }
           if (notifyNative && raw.length <= 1500000) {
-            post({ type: 'snapshotCache', noteId, revision, snapshot: raw });
+            post({ type: 'snapshotCache', noteId, revision, fingerprint, snapshot: raw });
           }
         } catch (error) {
           console.error('cache snapshot failed', error);
@@ -697,21 +698,28 @@
             state.seq = 0;
             state.savedSeq = 0;
             state.revision = payload.revision || 1;
+            state.fingerprint = payload.htmlFingerprint || '';
             state.dirty = false;
             inLoad = true;
-            const rawHtml = payload.html || '<p><br></p>';
-            const normalizedHtml = normalizeLongParagraphs(rawHtml);
+            const hasHTML = typeof payload.html === 'string';
+            const rawHtml = hasHTML ? payload.html : null;
+            const normalizedHtml = hasHTML ? normalizeLongParagraphs(rawHtml) : null;
             resetEditorChrome();
             const cached = state.noteId ? snapshotCache.get(state.noteId) : null;
+            const cachedIsValid = Boolean(
+              cached &&
+              cached.revision === state.revision &&
+              cached.fingerprint === state.fingerprint
+            );
             let restoredFromNative = false;
-            if (cached && cached.revision === state.revision && normalizedHtml === rawHtml) {
+            if (cachedIsValid) {
               applyCachedSnapshot(cached.nodes);
             } else if (payload.snapshot && typeof payload.snapshot === 'string') {
               try {
                 const nodes = JSON.parse(payload.snapshot);
                 applyCachedSnapshot(nodes);
                 snapshotCache.delete(state.noteId);
-                snapshotCache.set(state.noteId, { revision: state.revision, nodes });
+                snapshotCache.set(state.noteId, { revision: state.revision, fingerprint: state.fingerprint, nodes });
                 while (snapshotCache.size > snapshotCacheLimit) {
                   const oldest = snapshotCache.keys().next().value;
                   snapshotCache.delete(oldest);
@@ -719,18 +727,24 @@
                 restoredFromNative = true;
               } catch (error) {
                 console.error('restore snapshot failed', error);
+                post({ type: 'snapshotFallback', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision });
+                return;
               }
             }
-            if (!restoredFromNative && !(cached && cached.revision === state.revision && normalizedHtml === rawHtml)) {
+            if (!restoredFromNative && !cachedIsValid) {
+              if (rawHtml === null) {
+                post({ type: 'snapshotFallback', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision });
+                return;
+              }
               setEditorHtml(normalizedHtml);
-              cacheEditorSnapshot(state.noteId, state.revision, true);
+              cacheEditorSnapshot(state.noteId, state.revision, state.fingerprint, true);
             }
             applyTheme(payload.theme);
             setTimeout(() => {
               inLoad = false;
               state.loading = false;
             }, 0);
-            if (normalizedHtml !== rawHtml) {
+            if (rawHtml !== null && normalizedHtml !== rawHtml) {
               // 自动分段后立即进入保存队列，使数据库持久化规范化后的结构
               state.seq = 1;
               state.dirty = true;
@@ -749,13 +763,17 @@
             if (!payload || payload.noteId !== state.noteId || payload.sessionId !== state.sessionId) return;
             if (payload.ok) {
               state.revision = payload.revision || state.revision;
+              if (payload.htmlFingerprint) state.fingerprint = payload.htmlFingerprint;
               state.savedSeq = Math.max(state.savedSeq, payload.seq || 0);
               if (state.seq <= state.savedSeq) {
                 state.dirty = false;
                 stopSaveTimer();
-                cacheEditorSnapshot(state.noteId, state.revision, true);
+                cacheEditorSnapshot(state.noteId, state.revision, state.fingerprint, true);
               }
             }
+          },
+          clearSnapshotCache() {
+            snapshotCache.clear();
           },
           setAutoSaveInterval(seconds) {
             const ms = Number(seconds) * 1000;

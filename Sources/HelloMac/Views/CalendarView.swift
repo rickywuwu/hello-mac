@@ -468,10 +468,17 @@ struct CalendarView: View {
                     deleteTarget = CalendarDeleteTarget(id: occurrence.itemId, title: occurrence.title, isTodo: occurrence.isTodo, repeatRule: occurrence.repeatRule)
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13)).foregroundStyle(helloSecondary)
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(helloSecondary)
+                    .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton).helloPointer()
-            .frame(width: 24)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .helloPointer()
+            .help("更多操作")
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 11).fill(helloCanvas))
@@ -775,8 +782,9 @@ struct CalendarEditorSheet: View {
                         HelloDateTimePanel(
                             title: "选择开始时间",
                             date: $startDate,
-                            time: allDay ? nil : $startTime,
+                            time: $startTime,
                             quickDates: eventStartQuickDates,
+                            onTimePicked: { if allDay { allDay = false } },
                             onDone: { showStartPicker = false }
                         )
                     }
@@ -795,8 +803,9 @@ struct CalendarEditorSheet: View {
                         HelloDateTimePanel(
                             title: "选择结束时间",
                             date: $endDate,
-                            time: allDay ? nil : $endTime,
+                            time: $endTime,
                             quickDates: eventEndQuickDates,
+                            onTimePicked: { if allDay { allDay = false } },
                             onDone: { showEndPicker = false }
                         )
                     }
@@ -1044,7 +1053,10 @@ struct CalendarEditorSheet: View {
             repeatRule = event.repeatRule
             if let until = event.repeatUntil, let date = DateHelper.date(fromKey: until) { hasRepeatUntil = true; repeatUntil = date }
         } else if case .newEvent = target {
-            allDay = true
+            allDay = false
+        } else if case .newTodo = target {
+            reminderEnabled = true
+            reminderMinutes = 0
         }
     }
 
@@ -1070,7 +1082,8 @@ struct CalendarEditorSheet: View {
         working = true
         defer { working = false }
         let reminderValue: Int? = reminderEnabled ? reminderMinutes : nil
-        if reminderValue != nil, await ensureNotificationPermission() == false {
+        let effectiveReminder: Int? = isTodo ? ((hasDueDate && reminderEnabled) ? reminderMinutes : nil) : reminderValue
+        if effectiveReminder != nil, await ensureNotificationPermission() == false {
             errorText = "系统通知权限未开启，无法在到点提醒。请点击「打开系统设置」允许 Hello 通知，或关闭定时提醒后保存。"
             return
         }
@@ -1084,7 +1097,7 @@ struct CalendarEditorSheet: View {
                 todo.importance = importance
                 todo.dueDate = hasDueDate ? DateHelper.key(from: dueDate) : nil
                 todo.dueMinutes = hasDueDate ? DateHelper.minutes(from: dueTime) : nil
-                todo.reminderMinutes = reminderValue
+                todo.reminderMinutes = effectiveReminder
                 let repeatChanged = todo.repeatRule != repeatRule
                 todo.repeatRule = repeatRule
                 todo.repeatUntil = untilValue

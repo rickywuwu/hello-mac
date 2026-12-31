@@ -27,8 +27,8 @@ final class NotesViewModel: ObservableObject {
     private var searchTask: Task<Void, Never>?
     private var metadataTask: Task<Void, Never>?
     private var selectionTask: Task<Void, Never>?
+    private var pendingSelection: (summary: NoteSummary, generation: Int)?
     private var selectionGeneration = 0
-    private var lastSelectionRequestAt = Date.distantPast
     private var loaded = false
     private var detailCache: [String: NoteDetail] = [:]
     private var detailCacheOrder: [String] = []
@@ -65,6 +65,12 @@ final class NotesViewModel: ObservableObject {
     }
 
     func reloadAfterDataChange() async {
+        selectionGeneration += 1
+        pendingSelection = nil
+        if let previous = selectionTask {
+            _ = await previous.value
+        }
+        editor.clearSnapshotCache()
         selectedNote = nil
         editor.unload()
         clearDetailCache()
@@ -171,29 +177,29 @@ final class NotesViewModel: ObservableObject {
         if selectedNote?.summary.id == summary.id {
             // 点回当前笔记时取消尚未完成的切换请求
             selectionGeneration += 1
+            pendingSelection = nil
             loadingNote = false
             return
         }
         selectionGeneration += 1
         let generation = selectionGeneration
-        let now = Date()
-        let isRapid = now.timeIntervalSince(lastSelectionRequestAt) < 0.22
-        lastSelectionRequestAt = now
-        if isRapid {
-            // 快速连续切换时稍作等待，若又点了别的笔记则跳过当前中间请求
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            guard generation == selectionGeneration else { return }
-        }
-        if let previous = selectionTask {
-            _ = await previous.value
-        }
-        guard generation == selectionGeneration else { return }
+        // 只保留最后一次点击。正在 flush 的旧笔记不会被强行取消，但不会再把中间笔记加载进编辑器。
+        pendingSelection = (summary, generation)
+        guard selectionTask == nil else { return }
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.performSelectNote(summary, generation: generation)
+            await self.runSelectionWorker()
         }
         selectionTask = task
         await task.value
+    }
+
+    private func runSelectionWorker() async {
+        defer { selectionTask = nil }
+        while let request = pendingSelection {
+            pendingSelection = nil
+            await performSelectNote(request.summary, generation: request.generation)
+        }
     }
 
     private func performSelectNote(_ summary: NoteSummary, generation: Int) async {
@@ -237,7 +243,8 @@ final class NotesViewModel: ObservableObject {
                 detail = loaded
             }
             guard generation == selectionGeneration else { return }
-            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision)
+            let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
+            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision, fingerprint: fingerprint)
             guard generation == selectionGeneration else { return }
             storeDetail(detail)
             selectedNote = detail
@@ -266,6 +273,7 @@ final class NotesViewModel: ObservableObject {
     func openNote(id: String) async {
         selectionGeneration += 1
         let generation = selectionGeneration
+        pendingSelection = nil
         if let previous = selectionTask {
             _ = await previous.value
         }
@@ -290,7 +298,8 @@ final class NotesViewModel: ObservableObject {
             selectedTagId = nil
             await refreshNotes()
             guard generation == selectionGeneration else { return }
-            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision)
+            let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
+            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision, fingerprint: fingerprint)
             guard generation == selectionGeneration else { return }
             selectedNote = detail
             title = detail.summary.title
@@ -480,7 +489,8 @@ final class NotesViewModel: ObservableObject {
         selectedNote = nil
         if let detail = try? await model.repository.getNote(id: id) {
             storeDetail(detail)
-            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision)
+            let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
+            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision, fingerprint: fingerprint)
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId

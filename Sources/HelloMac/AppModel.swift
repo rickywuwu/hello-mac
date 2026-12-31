@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
 
     /// 切换页面前用于请求当前编辑器 flush；由笔记页注册
     var flushActiveEditor: (() async -> Bool)?
+    /// 恢复备份或外部重载后清除网页编辑器的内存快照
+    var resetEditorCaches: (() -> Void)?
     /// 全局快捷键更新回调
     var hotKeyUpdater: ((String) -> Bool)?
     /// 快速打开选中日志/待办/笔记时唤起主窗口
@@ -498,6 +500,7 @@ final class AppModel: ObservableObject {
             }
             let manifest = try await BackupService.restoreBackup(repository: repository, from: folder)
             await NoteSnapshotStore.shared.removeAll()
+            resetEditorCaches?()
             await reloadSettings()
             await reloadAllData()
             applyTheme()

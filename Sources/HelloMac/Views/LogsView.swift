@@ -109,7 +109,7 @@ struct LogsView: View {
         }
         .keyboardNavigation(allowsTextInputNavigation: searchFocused, handleLogKey)
         .sheet(isPresented: $showAddTodo) {
-            AddTodoSheet(initialDate: selectedDate) { title, priority, importance, dueDate, dueMinutes in
+            AddTodoSheet(initialDate: selectedDate) { title, priority, importance, dueDate, dueMinutes, reminderMinutes in
                 Task {
                     var todo = TodoItem(
                         title: title,
@@ -117,6 +117,7 @@ struct LogsView: View {
                         importance: importance,
                         dueDate: dueDate,
                         dueMinutes: dueMinutes,
+                        reminderMinutes: reminderMinutes,
                         repeatRule: .none
                     )
                     todo.seriesId = todo.id
@@ -901,7 +902,7 @@ private struct LogHistorySection: Identifiable {
 
 struct AddTodoSheet: View {
     let initialDate: String
-    let onCreate: (String, TodoPriority, TodoImportance, String, Int) -> Void
+    let onCreate: (String, TodoPriority, TodoImportance, String, Int, Int?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var priority: TodoPriority = .medium
@@ -909,11 +910,12 @@ struct AddTodoSheet: View {
     @State private var dueDate: Date
     @State private var dueTime: Date
     @State private var showDeadlinePicker = false
+    @State private var reminderEnabled = true
     @State private var errorText = ""
 
     init(
         initialDate: String,
-        onCreate: @escaping (String, TodoPriority, TodoImportance, String, Int) -> Void
+        onCreate: @escaping (String, TodoPriority, TodoImportance, String, Int, Int?) -> Void
     ) {
         self.initialDate = initialDate
         self.onCreate = onCreate
@@ -1021,6 +1023,15 @@ struct AddTodoSheet: View {
                         onDone: { showDeadlinePicker = false }
                     )
                 }
+                Toggle(isOn: $reminderEnabled) {
+                    Label("到期提醒", systemImage: "bell")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(helloSecondary)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .helloPointer()
+                .help("截止时间到达时发送提醒")
             }
 
             if !errorText.isEmpty {
@@ -1056,7 +1067,8 @@ struct AddTodoSheet: View {
             priority,
             importance,
             DateHelper.key(from: dueDate),
-            DateHelper.minutes(from: dueTime)
+            DateHelper.minutes(from: dueTime),
+            reminderEnabled ? 0 : nil
         )
         dismiss()
     }

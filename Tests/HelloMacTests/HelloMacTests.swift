@@ -15,13 +15,16 @@ final class HelloMacTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = NoteSnapshotStore(directoryURL: root.appendingPathComponent("snapshots", isDirectory: true))
         let snapshot = "{\"type\":\"paragraph\",\"children\":[{\"text\":\"测试\"}]}"
-        await store.save(noteId: "note-1", revision: 3, snapshot: snapshot)
-        let loaded = await store.load(noteId: "note-1", revision: 3)
+        let fingerprint = NoteSnapshotStore.fingerprint("<p>测试</p>")
+        await store.save(noteId: "note-1", revision: 3, fingerprint: fingerprint, snapshot: snapshot)
+        let loaded = await store.load(noteId: "note-1", revision: 3, fingerprint: fingerprint)
         XCTAssertEqual(loaded, snapshot)
-        let stale = await store.load(noteId: "note-1", revision: 2)
+        let stale = await store.load(noteId: "note-1", revision: 2, fingerprint: fingerprint)
         XCTAssertNil(stale)
+        let changedContent = await store.load(noteId: "note-1", revision: 3, fingerprint: NoteSnapshotStore.fingerprint("<p>已恢复的新正文</p>"))
+        XCTAssertNil(changedContent)
         await store.remove(noteId: "note-1")
-        let removed = await store.load(noteId: "note-1", revision: 3)
+        let removed = await store.load(noteId: "note-1", revision: 3, fingerprint: fingerprint)
         XCTAssertNil(removed)
 
         let logger = OperationLog(directoryURL: root.appendingPathComponent("logs", isDirectory: true))

@@ -192,6 +192,7 @@ struct HelloDateTimePanel: View {
     var time: Binding<Date>? = nil
     var quickDates: [HelloQuickDateChoice] = []
     var timePresets: [Int] = [9 * 60, 12 * 60, 18 * 60, 22 * 60]
+    var onTimePicked: (() -> Void)? = nil
     var onDone: () -> Void
 
     private var summaryLabel: String {
@@ -349,6 +350,7 @@ struct HelloDateTimePanel: View {
         components.minute = minute
         if let updated = Calendar.current.date(from: components) {
             time.wrappedValue = updated
+            onTimePicked?()
         }
     }
 }

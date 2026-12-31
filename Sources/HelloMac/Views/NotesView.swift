@@ -36,6 +36,7 @@ struct NotesView: View {
             .task {
                 // 强引用持有 vm，确保切换页面后后台 flush 期间编辑器与草稿仍然存活
                 model.flushActiveEditor = { [vm] in await vm.flushAll() }
+                model.resetEditorCaches = { [vm] in vm.editor.clearSnapshotCache() }
                 vm.applyTheme()
                 await vm.bootstrapIfNeeded()
                 if let pending = model.pendingNoteId {
@@ -45,6 +46,7 @@ struct NotesView: View {
             }
             .onDisappear {
                 model.flushActiveEditor = nil
+                model.resetEditorCaches = nil
             }
             .onAppear { syncNoteHighlight() }
             .onChange(of: vm.query) { _ in

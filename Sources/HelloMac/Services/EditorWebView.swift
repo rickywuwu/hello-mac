@@ -55,10 +55,13 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var revision = 1
     private var ready = false
     private var pendingLoad: [String: Any]?
+    private var pendingSnapshotCacheReset = false
     private var pendingTheme = "light"
     private var isFlushing = false
     private var autoSaveInterval = 10
     private var loadStartedAt: UInt64 = 0
+    private var currentHTML = ""
+    private var currentHTMLFingerprint = ""
 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?
@@ -105,6 +108,10 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private func markReadyIfNeeded() {
         guard !ready else { return }
         ready = true
+        if pendingSnapshotCacheReset {
+            pendingSnapshotCacheReset = false
+            clearSnapshotCacheInPage()
+        }
         if let pending = pendingLoad {
             pendingLoad = nil
             applyLoad(pending)
@@ -117,16 +124,21 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         revision = note.summary.revision
         pendingTheme = theme
         loadStartedAt = DispatchTime.now().uptimeNanoseconds
+        let fingerprint = NoteSnapshotStore.fingerprint(note.html)
+        currentHTML = note.html
+        currentHTMLFingerprint = fingerprint
         var payload: [String: Any] = [
             "noteId": note.summary.id,
             "sessionId": currentSessionId,
             "revision": note.summary.revision,
-            "html": note.html,
+            "htmlFingerprint": fingerprint,
             "theme": theme,
             "autoSaveInterval": autoSaveInterval,
         ]
         if let snapshot, !snapshot.isEmpty {
             payload["snapshot"] = snapshot
+        } else {
+            payload["html"] = note.html
         }
         if ready {
             applyLoad(payload)
@@ -140,6 +152,20 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         currentSessionId = UUID().uuidString
         pendingLoad = nil
         loadStartedAt = 0
+        currentHTML = ""
+        currentHTMLFingerprint = ""
+    }
+
+    /// 清除网页进程内的 Slate 快照。恢复备份后必须执行，避免同 ID/同 revision 的旧缓存覆盖新正文。
+    func clearSnapshotCache() {
+        pendingSnapshotCacheReset = true
+        guard ready else { return }
+        pendingSnapshotCacheReset = false
+        clearSnapshotCacheInPage()
+    }
+
+    private func clearSnapshotCacheInPage() {
+        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.clearSnapshotCache();", completionHandler: nil)
     }
 
     private func applyLoad(_ payload: [String: Any]) {
@@ -231,17 +257,24 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         if result.ok, let newRevision = result.revision {
             revision = newRevision
         }
-        sendAck(noteId: noteId, sessionId: sessionId, seq: seq, result: result)
+        sendAck(
+            noteId: noteId,
+            sessionId: sessionId,
+            seq: seq,
+            result: result,
+            fingerprint: NoteSnapshotStore.fingerprint(html)
+        )
         return result
     }
 
-    private func sendAck(noteId: String, sessionId: String, seq: Int, result: EditorSaveResult) {
+    private func sendAck(noteId: String, sessionId: String, seq: Int, result: EditorSaveResult, fingerprint: String) {
         let payload: [String: Any] = [
             "ok": result.ok,
             "revision": result.revision ?? revision,
             "seq": seq,
             "noteId": noteId,
             "sessionId": sessionId,
+            "htmlFingerprint": fingerprint,
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
         webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.ack(\(json));", completionHandler: nil)
@@ -286,10 +319,27 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         case "snapshotCache":
             guard let noteId = body["noteId"] as? String, !noteId.isEmpty,
                   let revision = (body["revision"] as? NSNumber)?.intValue,
+                  let fingerprint = body["fingerprint"] as? String, !fingerprint.isEmpty,
                   let snapshot = body["snapshot"] as? String, !snapshot.isEmpty else { return }
             Task {
-                await NoteSnapshotStore.shared.save(noteId: noteId, revision: revision, snapshot: snapshot)
+                await NoteSnapshotStore.shared.save(noteId: noteId, revision: revision, fingerprint: fingerprint, snapshot: snapshot)
             }
+        case "snapshotFallback":
+            guard let noteId = body["noteId"] as? String,
+                  let sessionId = body["sessionId"] as? String,
+                  let fallbackRevision = (body["revision"] as? NSNumber)?.intValue,
+                  noteId == currentNoteId,
+                  sessionId == currentSessionId,
+                  fallbackRevision == revision else { return }
+            applyLoad([
+                "noteId": noteId,
+                "sessionId": sessionId,
+                "revision": fallbackRevision,
+                "html": currentHTML,
+                "htmlFingerprint": currentHTMLFingerprint,
+                "theme": pendingTheme,
+                "autoSaveInterval": autoSaveInterval,
+            ])
         case "pasteImage":
             guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String,
                   let mime = body["mime"] as? String, let name = body["name"] as? String, let base64 = body["base64"] as? String else { return }
