@@ -25,6 +25,26 @@ struct SettingsView: View {
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(helloText)
 
+                section("关于") {
+                    HStack(spacing: 14) {
+                        Image(nsImage: NSApp.applicationIconImage)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 54, height: 54)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: Color.black.opacity(0.12), radius: 5, x: 0, y: 2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Hello")
+                                .font(.system(size: 21, weight: .bold, design: .rounded))
+                                .foregroundStyle(helloText)
+                            Text("版本 \(AppInfo.versionLabel)")
+                                .font(.system(size: 13))
+                                .foregroundStyle(helloSecondary)
+                        }
+                        Spacer()
+                    }
+                }
+
                 section("外观") {
                     Picker("主题", selection: Binding(get: { model.themeMode }, set: { value in
                         Task { await model.setThemeMode(value) }
@@ -204,10 +224,6 @@ struct SettingsView: View {
                         .foregroundStyle(helloSecondary)
                         .lineSpacing(3)
                 }
-
-                Text("Hello \(AppInfo.versionLabel)")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(helloSecondary.opacity(0.75))
             }
             .padding(32)
             .frame(maxWidth: 760, alignment: .leading)

@@ -268,12 +268,6 @@ struct QuickLinksView: View {
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
             .frame(maxWidth: 420)
             Spacer()
-            HStack(spacing: 6) {
-                Image(systemName: "keyboard")
-                Text("↑↓←→ 选择 · ↩ 打开")
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(helloSecondary)
         }
         .padding(.horizontal, 24)
         .frame(height: 64)

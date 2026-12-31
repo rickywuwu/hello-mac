@@ -78,12 +78,19 @@ struct MainView: View {
 
     private var topBar: some View {
         HStack(spacing: 20) {
-            HStack(spacing: 4) {
+            HStack(spacing: 8) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 26, height: 26)
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .shadow(color: Color.black.opacity(0.10), radius: 2, x: 0, y: 1)
                 Text("Hello")
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
                     .foregroundStyle(helloText)
-                Circle().fill(helloAccent).frame(width: 5, height: 5).offset(y: 4)
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Hello")
             .padding(.trailing, 16)
 
             HStack(spacing: 4) {

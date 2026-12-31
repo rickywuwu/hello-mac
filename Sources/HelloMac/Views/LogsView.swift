@@ -35,7 +35,7 @@ struct LogsView: View {
     @State private var showAddTodo = false
     @State private var conflictRevision: Int?
     @State private var highlightedLogDate: String?
-    @FocusState private var editorFocused: Bool
+    @State private var editorFocused = false
     @FocusState private var searchFocused: Bool
     @State private var logSearchText = ""
     @State private var groupingMode: LogGroupingMode = .month
@@ -275,14 +275,6 @@ struct LogsView: View {
                         }
                     }
                 }
-                HStack(spacing: 5) {
-                    Image(systemName: "keyboard")
-                    Text("↑↓←→ 选择 · ↩ 切换日期")
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(helloSecondary.opacity(0.85))
-                .padding(.horizontal, 18)
-                .padding(.bottom, 14)
             }
         }
         .frame(width: 280)

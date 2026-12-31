@@ -446,6 +446,20 @@ final class LogRichTextController {
 
 /// 日志专用 NSTextView：回车时自动延续项目/编号/待办/引用列表
 final class LogTextView: NSTextView {
+    var onFocusChange: ((Bool) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocusChange?(true) }
+        return ok
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { onFocusChange?(false) }
+        return ok
+    }
+
     override func insertNewline(_ sender: Any?) {
         guard selectedRange().length == 0, let storage = textStorage else {
             super.insertNewline(sender)
@@ -575,6 +589,9 @@ struct LogRichTextEditor: NSViewRepresentable {
         context.coordinator.controller = controller
         context.coordinator.onTextChange = onTextChange
         context.coordinator.onFocusChange = onFocusChange
+        textView.onFocusChange = { focused in
+            context.coordinator.onFocusChange?(focused)
+        }
         controller.textView = textView
         return scroll
     }

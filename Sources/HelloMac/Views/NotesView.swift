@@ -286,10 +286,6 @@ struct NotesView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(helloSecondary)
                 Spacer()
-                Image(systemName: "keyboard")
-                    .font(.system(size: 12))
-                    .foregroundStyle(helloSecondary.opacity(0.8))
-                    .help("↑↓←→ 选择 · ↩ 打开")
                 if vm.loadingNotes {
                     ProgressView().controlSize(.mini)
                 }

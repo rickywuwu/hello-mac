@@ -367,9 +367,6 @@ struct QuickLinkPanelView: View {
 
             Rectangle().fill(helloBorder).frame(height: 1)
             HStack(spacing: 10) {
-                Text("↑↓←→ 选择 · ↩ 打开 · Esc 取消")
-                    .font(.system(size: 12))
-                    .foregroundStyle(helloSecondary)
                 Spacer()
                 Text("\(model.results.count) 项结果")
                     .font(.system(size: 12))
