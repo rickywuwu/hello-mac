@@ -46,6 +46,7 @@ struct TodosView: View {
     @State private var highlightedTodoId: String?
     @State private var visibleLimit = 40
     @State private var isAddingTodo = false
+    @State private var showAdvancedOptions = false
 
     private let pageSize = 40
 
@@ -172,11 +173,21 @@ struct TodosView: View {
 
     private var addBar: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("待办")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(helloText)
-                Spacer()
+            HelloPageHeader(title: "待办", subtitle: "快速记录需要完成的事情") {
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        showAdvancedOptions.toggle()
+                    }
+                } label: {
+                    Label(
+                        showAdvancedOptions ? "收起设置" : "更多设置",
+                        systemImage: showAdvancedOptions ? "chevron.up" : "slider.horizontal.3"
+                    )
+                    .font(.system(size: 12.5, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(showAdvancedOptions ? helloAccent : helloSecondary)
+                .helloPointer()
             }
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
@@ -212,7 +223,8 @@ struct TodosView: View {
                 .controlSize(.large)
                 .disabled(isAddingTodo)
             }
-            HStack(spacing: 22) {
+            if showAdvancedOptions {
+                HStack(spacing: 22) {
                 HStack(spacing: 8) {
                     Text("优先级")
                         .font(.system(size: 12.5, weight: .medium))
@@ -236,8 +248,8 @@ struct TodosView: View {
                     .frame(width: 190)
                 }
                 Spacer()
-            }
-            HStack(spacing: 8) {
+                }
+                HStack(spacing: 8) {
                 Text("快捷截止")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(helloSecondary)
@@ -314,6 +326,7 @@ struct TodosView: View {
                 .helloPointer()
                 .disabled(!hasDueDate)
                 .help("截止时间到达时发送提醒")
+                }
             }
         }
         .padding(.horizontal, 28)

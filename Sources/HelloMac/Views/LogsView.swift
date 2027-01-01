@@ -144,16 +144,10 @@ struct LogsView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("历史日志")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(helloText)
-                    Text(normalizedSearch.isEmpty ? "共 \(model.logs.count) 篇" : "找到 \(filteredLogs.count) 篇")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(helloSecondary)
-                }
-                Spacer()
+            HelloPageHeader(
+                title: "历史日志",
+                subtitle: normalizedSearch.isEmpty ? "共 \(model.logs.count) 篇" : "找到 \(filteredLogs.count) 篇"
+            ) {
                 Button {
                     Task { await requestDateChange(to: DateHelper.todayKey()) }
                 } label: {
@@ -163,8 +157,6 @@ struct LogsView: View {
                 .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloAccent)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 18)
 
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass")

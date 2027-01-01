@@ -22,10 +22,15 @@ struct NotesView: View {
     }
 
     private var baseLayout: some View {
-        HStack(spacing: 0) {
-            sidebar
-            noteList
-            detail
+        GeometryReader { geometry in
+            let compact = geometry.size.width < 1180
+            let sidebarWidth: CGFloat = compact ? 220 : 252
+            let listWidth: CGFloat = compact ? 280 : 300
+            HStack(spacing: 0) {
+                sidebar(width: sidebarWidth)
+                noteList(width: listWidth)
+                detail
+            }
         }
     }
 
@@ -130,13 +135,9 @@ struct NotesView: View {
             }
     }
 
-    private var sidebar: some View {
+    private func sidebar(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("工作笔记")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(helloText)
-                Spacer()
+            HelloPageHeader(title: "工作笔记") {
                 Button {
                     Task { await vm.createNote() }
                 } label: {
@@ -149,9 +150,6 @@ struct NotesView: View {
                 .buttonStyle(.plain).helloPointer()
                 .help("新建笔记")
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 12)
 
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(helloSecondary).font(.system(size: 13))
@@ -217,7 +215,7 @@ struct NotesView: View {
                 .padding(.bottom, 16)
             }
         }
-        .frame(width: 252)
+        .frame(width: width)
         .background(helloSidebar)
         .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
@@ -274,7 +272,7 @@ struct NotesView: View {
         .padding(.trailing, 4)
     }
 
-    private var noteList: some View {
+    private func noteList(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text(vm.query.isEmpty ? "笔记" : "搜索结果")
@@ -321,7 +319,7 @@ struct NotesView: View {
                 }
             }
         }
-        .frame(width: 300)
+        .frame(width: width)
         .background(helloSurface)
         .overlay(alignment: .trailing) { Rectangle().fill(helloBorder).frame(width: 1) }
     }
