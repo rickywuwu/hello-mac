@@ -1,5 +1,19 @@
 # Hello macOS Changelog
 
+## 1.0.17（Build 56） — 2027-01-01 18:40:20 +08:00
+
+### 文档整理
+
+- 新增 `docs/README.md` 文档索引。
+- 明确收录云雀编辑器架构报告、Hello 性能评估、性能与数据安全 CR、原生技术方案及 wangEditor 性能 Spike。
+- 后续云雀分析报告与编辑器优化方案统一从 `docs/` 文档中心进入。
+
+### 验证
+
+- `swift test --skip-build`：17/17 通过。
+- `swift build -c release`：通过。
+- `git diff --check`：通过。
+
 ## 1.0.16（Build 55） — 2027-01-01 18:38:54 +08:00
 
 ### 工程规则
