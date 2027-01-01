@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let scheduler = ReminderScheduler(repository: model.repository)
             scheduler.appModel = model
             reminderScheduler = scheduler
+            // 通知代理必须在 applicationDidFinishLaunching 返回前设置，冷启动点击通知才能进入 didReceive。
+            scheduler.installDelegate()
             model.onDataChanged = { [weak scheduler] in
                 scheduler?.reschedule()
             }

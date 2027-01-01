@@ -597,7 +597,15 @@
           },
           flush() {
             stopSaveTimer();
-            return currentSnapshot();
+            if (!state.noteId) return null;
+            return {
+              noteId: state.noteId,
+              sessionId: state.sessionId,
+              seq: state.seq,
+              revision: state.revision,
+              html: editor ? editor.getHtml() : '',
+              dirty: state.dirty
+            };
           },
           ack(payload) {
             if (!payload || payload.noteId !== state.noteId || payload.sessionId !== state.sessionId) return;

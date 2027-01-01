@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -73,6 +74,10 @@ public final class SQLiteConnection {
         return String(cString: sqlite3_errmsg(db))
     }
 
+    private func recordRawError(action: String, message: String) {
+        OperationLog.shared.record(module: "数据", action: action, error: message)
+    }
+
     /// 执行多语句脚本（仅用于建表等不含参数的 DDL）
     public func execScript(_ sql: String) throws {
         guard let db else { throw HelloError("数据暂不可用") }
@@ -81,7 +86,8 @@ public final class SQLiteConnection {
         guard result == SQLITE_OK else {
             let message = errorPointer.map { String(cString: $0) } ?? errorMessage()
             if let errorPointer { sqlite3_free(errorPointer) }
-            throw HelloError("数据初始化失败：\(message)")
+            recordRawError(action: "初始化数据", message: message)
+            throw HelloError("数据初始化失败，请稍后重试")
         }
     }
 
@@ -90,13 +96,15 @@ public final class SQLiteConnection {
         guard let db else { throw HelloError("数据暂不可用") }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw HelloError("数据处理失败：\(errorMessage())")
+            recordRawError(action: "处理数据", message: errorMessage())
+            throw HelloError("数据处理失败，请稍后重试")
         }
         defer { sqlite3_finalize(statement) }
         try bind(args, to: statement)
         let stepResult = sqlite3_step(statement)
         guard stepResult == SQLITE_DONE || stepResult == SQLITE_ROW else {
-            throw HelloError("数据保存失败：\(errorMessage())")
+            recordRawError(action: "保存数据", message: errorMessage())
+            throw HelloError("数据保存失败，请稍后重试")
         }
         return Int(sqlite3_changes(db))
     }
@@ -105,7 +113,8 @@ public final class SQLiteConnection {
         guard let db else { throw HelloError("数据暂不可用") }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw HelloError("数据读取失败：\(errorMessage())")
+            recordRawError(action: "读取数据", message: errorMessage())
+            throw HelloError("数据读取失败，请稍后重试")
         }
         defer { sqlite3_finalize(statement) }
         try bind(args, to: statement)
@@ -117,7 +126,8 @@ public final class SQLiteConnection {
             } else if stepResult == SQLITE_DONE {
                 break
             } else {
-                throw HelloError("数据读取失败：\(errorMessage())")
+                recordRawError(action: "读取数据", message: errorMessage())
+                throw HelloError("数据读取失败，请稍后重试")
             }
         }
         return rows
@@ -208,10 +218,55 @@ public final class Database {
 
     public init(url: URL) throws {
         self.url = url
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fileManager.fileExists(atPath: url.path),
+           let backup = Self.latestPreRestoreBackup(for: url) {
+            Self.removeDatabaseSidecars(for: url, fileManager: fileManager)
+            try fileManager.copyItem(at: backup, to: url)
+        }
         let connection = try SQLiteConnection(url: url)
         try connection.migrate()
         self.connection = connection
+    }
+
+    private static let preRestorePrefix = "Hello.pre-restore-"
+
+    private static func latestPreRestoreBackup(for url: URL) -> URL? {
+        let directory = url.deletingLastPathComponent()
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        )) ?? []
+        return files
+            .filter { $0.lastPathComponent.hasPrefix(preRestorePrefix) && $0.pathExtension == "sqlite3" }
+            .sorted { lhs, rhs in
+                let left = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let right = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if left != right { return left > right }
+                return lhs.lastPathComponent > rhs.lastPathComponent
+            }
+            .first
+    }
+
+    private static func removeDatabaseSidecars(for url: URL, fileManager: FileManager) {
+        for suffix in ["-wal", "-shm"] {
+            let path = url.path + suffix
+            if fileManager.fileExists(atPath: path) {
+                try? fileManager.removeItem(atPath: path)
+            }
+        }
+    }
+
+    private static func atomicReplace(mainURL: URL, with stagedURL: URL) throws {
+        let result = stagedURL.path.withCString { stagedPath in
+            mainURL.path.withCString { mainPath in
+                rename(stagedPath, mainPath)
+            }
+        }
+        guard result == 0 else {
+            throw HelloError("恢复失败，无法替换数据文件")
+        }
     }
 
     public func async<T>(_ body: @escaping (SQLiteConnection) throws -> T) async throws -> T {
@@ -237,14 +292,17 @@ public final class Database {
         }
     }
 
-    /// 用恢复快照替换当前数据库文件（暂停写入后原子替换）
+    /// 用恢复快照替换当前数据库文件（同目录原子替换，失败时回滚原库）
     public func replaceDatabase(with source: URL) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async {
                 let fileManager = FileManager.default
                 let restoreID = UUID().uuidString.lowercased()
-                let backupURL = self.url.deletingLastPathComponent().appendingPathComponent("Hello.pre-restore-\(restoreID).sqlite3")
-                let stagingURL = self.url.deletingLastPathComponent().appendingPathComponent("Hello.restore-\(restoreID).sqlite3")
+                let directory = self.url.deletingLastPathComponent()
+                let backupURL = directory.appendingPathComponent("Hello.pre-restore-\(restoreID).sqlite3")
+                let stagingURL = directory.appendingPathComponent("Hello.restore-\(restoreID).sqlite3")
+                var hadOriginal = false
+                var mainReplaced = false
                 do {
                     if let connection = self.connection {
                         _ = try? connection.integrityCheck()
@@ -252,6 +310,7 @@ public final class Database {
                         self.connection = nil
                     }
                     if fileManager.fileExists(atPath: self.url.path) {
+                        hadOriginal = true
                         try fileManager.copyItem(at: self.url, to: backupURL)
                     }
                     if fileManager.fileExists(atPath: stagingURL.path) {
@@ -272,19 +331,11 @@ public final class Database {
                     } catch {
                         throw HelloError("恢复阶段校验失败：\(error.localizedDescription)")
                     }
-                    for suffix in ["-wal", "-shm"] {
-                        let path = stagingURL.path + suffix
-                        if fileManager.fileExists(atPath: path) {
-                            try fileManager.removeItem(atPath: path)
-                        }
-                    }
-                    for suffix in ["", "-wal", "-shm"] {
-                        let path = self.url.path + suffix
-                        if fileManager.fileExists(atPath: path) {
-                            try fileManager.removeItem(atPath: path)
-                        }
-                    }
-                    try fileManager.moveItem(at: stagingURL, to: self.url)
+                    Self.removeDatabaseSidecars(for: stagingURL, fileManager: fileManager)
+                    // 保留正式主库直到原子 rename 覆盖，避免删除与移动之间出现无主库窗口。
+                    Self.removeDatabaseSidecars(for: self.url, fileManager: fileManager)
+                    try Self.atomicReplace(mainURL: self.url, with: stagingURL)
+                    mainReplaced = true
                     let replacement = try SQLiteConnection(url: self.url)
                     do {
                         guard try replacement.integrityCheck() else {
@@ -299,22 +350,26 @@ public final class Database {
                     if fileManager.fileExists(atPath: stagingURL.path) {
                         try? fileManager.removeItem(at: stagingURL)
                     }
-                    for suffix in ["-wal", "-shm"] {
-                        let path = stagingURL.path + suffix
-                        if fileManager.fileExists(atPath: path) {
-                            try? fileManager.removeItem(atPath: path)
-                        }
-                    }
-                    if fileManager.fileExists(atPath: backupURL.path) {
-                        for suffix in ["", "-wal", "-shm"] {
-                            let path = self.url.path + suffix
-                            if fileManager.fileExists(atPath: path) {
-                                try? fileManager.removeItem(atPath: path)
+                    Self.removeDatabaseSidecars(for: stagingURL, fileManager: fileManager)
+                    if mainReplaced {
+                        Self.removeDatabaseSidecars(for: self.url, fileManager: fileManager)
+                        if hadOriginal, fileManager.fileExists(atPath: backupURL.path) {
+                            let rollbackURL = directory.appendingPathComponent("Hello.rollback-\(restoreID).sqlite3")
+                            try? fileManager.removeItem(at: rollbackURL)
+                            if (try? fileManager.copyItem(at: backupURL, to: rollbackURL)) != nil {
+                                _ = try? Self.atomicReplace(mainURL: self.url, with: rollbackURL)
+                                try? fileManager.removeItem(at: rollbackURL)
                             }
+                        } else {
+                            try? fileManager.removeItem(atPath: self.url.path)
                         }
-                        try? fileManager.copyItem(at: backupURL, to: self.url)
                     }
-                    self.connection = try? SQLiteConnection(url: self.url)
+                    if let recovered = try? SQLiteConnection(url: self.url) {
+                        try? recovered.migrate()
+                        self.connection = recovered
+                    } else {
+                        self.connection = nil
+                    }
                     continuation.resume(throwing: error)
                 }
             }

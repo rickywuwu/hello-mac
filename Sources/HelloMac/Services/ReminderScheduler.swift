@@ -25,9 +25,14 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         super.init()
     }
 
+    /// 必须在 applicationDidFinishLaunching 返回前同步注册，确保冷启动点击通知也能收到响应。
+    func installDelegate() {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
     func start() {
         let center = UNUserNotificationCenter.current()
-        center.delegate = self
+        installDelegate()
         center.getNotificationSettings { _ in
             Task { @MainActor [weak self] in self?.reschedule() }
         }
@@ -255,6 +260,11 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        // 仅在用户点击通知打开应用时定位事项；关闭/清除通知不唤起窗口、不切换页面。
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else {
+            completionHandler()
+            return
+        }
         let info = response.notification.request.content.userInfo
         let itemType = info["helloItemType"] as? String
         let itemId = info["helloItemId"] as? String

@@ -136,21 +136,9 @@ struct TodosView: View {
         }
         .onChange(of: filteredTodos.map(\.id)) { _ in syncTodoHighlight() }
         .keyboardNavigation(handleTodoKey)
-        .task {
-            if let pending = model.pendingTodoId {
-                model.pendingTodoId = nil
-                if let todo = model.todos.first(where: { $0.id == pending }) {
-                    sheetTarget = .editTodo(todo)
-                }
-            }
-        }
-        .onChange(of: model.pendingTodoId) { pending in
-            guard let pending else { return }
-            model.pendingTodoId = nil
-            if let todo = model.todos.first(where: { $0.id == pending }) {
-                sheetTarget = .editTodo(todo)
-            }
-        }
+        .task { consumePendingTodoIfAvailable() }
+        .onChange(of: model.pendingTodoId) { _ in consumePendingTodoIfAvailable() }
+        .onChange(of: model.todos.map(\.id)) { _ in consumePendingTodoIfAvailable() }
         .sheet(item: $sheetTarget) { target in
             CalendarEditorSheet(target: target, selectedDate: DateHelper.todayKey())
                 .environmentObject(model)
@@ -490,6 +478,14 @@ struct TodosView: View {
         } else {
             highlightedTodoId = delta >= 0 ? list.first?.id : list.last?.id
         }
+    }
+
+    /// 冷启动时通知定位可能早于待办列表加载完成，待数据就绪后再消费挂起的目标。
+    private func consumePendingTodoIfAvailable() {
+        guard let pending = model.pendingTodoId,
+              let todo = model.todos.first(where: { $0.id == pending }) else { return }
+        model.pendingTodoId = nil
+        sheetTarget = .editTodo(todo)
     }
 
     private func addTodo() async {

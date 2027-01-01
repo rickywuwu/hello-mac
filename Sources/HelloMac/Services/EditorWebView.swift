@@ -237,6 +237,14 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         return (result as? [String: Any])?["html"] as? String
     }
 
+    private enum FlushPassOutcome {
+        case clean
+        case saved
+        case failed
+    }
+
+    /// 串行执行保存并确认没有新的未保存编辑。并发调用者等待前一轮结束后必须再执行完整轮次，
+    /// 不能复用前一轮结果，以覆盖等待期间产生的新输入。
     func flush() async -> Bool {
         guard ready, currentNoteId != nil else { return true }
         if isFlushing {
@@ -245,35 +253,93 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             }
         }
         isFlushing = true
-        let result = await performFlush()
+        var finalResult = true
+        while true {
+            let roundWaiters = flushWaiters
+            flushWaiters.removeAll()
+            var roundOK = true
+            var savedPasses = 0
+            passLoop: while true {
+                switch await performFlushPass() {
+                case .failed:
+                    roundOK = false
+                    break passLoop
+                case .clean:
+                    break passLoop
+                case .saved:
+                    savedPasses += 1
+                    if savedPasses >= 20 {
+                        onBridgeError?("保存尚未完成，请稍后重试")
+                        roundOK = false
+                        break passLoop
+                    }
+                }
+            }
+            finalResult = roundOK
+            if !roundOK {
+                roundWaiters.forEach { $0.resume(returning: false) }
+                while !flushWaiters.isEmpty {
+                    flushWaiters.removeFirst().resume(returning: false)
+                }
+                break
+            }
+            roundWaiters.forEach { $0.resume(returning: true) }
+            if flushWaiters.isEmpty { break }
+        }
         isFlushing = false
-        let waiters = flushWaiters
-        flushWaiters.removeAll()
-        waiters.forEach { $0.resume(returning: result) }
-        return result
+        return finalResult
     }
 
-    private func performFlush() async -> Bool {
-        guard let noteId = currentNoteId else { return true }
-        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
+    private func performFlushPass() async -> FlushPassOutcome {
+        guard let noteId = currentNoteId else { return .clean }
+        let result: Result<Any?, Error> = await withCheckedContinuation { continuation in
             webView.callAsyncJavaScript("return window.HelloEditor ? window.HelloEditor.flush() : null;", arguments: [:], in: nil, in: .page) { result in
                 switch result {
-                case .success(let value): continuation.resume(returning: value)
-                case .failure: continuation.resume(returning: nil)
+                case .success(let value): continuation.resume(returning: .success(value))
+                case .failure(let error): continuation.resume(returning: .failure(error))
                 }
             }
         }
-        guard let snapshot = result as? [String: Any] else {
+        let value: Any?
+        switch result {
+        case .failure:
+            onBridgeError?("保存失败，请稍后重试")
+            return .failed
+        case .success(let snapshotValue):
+            value = snapshotValue
+        }
+        if value == nil || value is NSNull {
+            // 没有打开的笔记或编辑器无需保存，视为干净状态。
+            return .clean
+        }
+        guard let snapshot = value as? [String: Any],
+              let snapshotNoteId = snapshot["noteId"] as? String,
+              let snapshotSession = snapshot["sessionId"] as? String else {
             onBridgeError?("编辑器未返回可保存内容，请稍后重试")
-            return false
+            return .failed
+        }
+        guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId, snapshotNoteId == noteId else {
+            return .failed
         }
         let html = snapshot["html"] as? String ?? ""
         let seq = (snapshot["seq"] as? NSNumber)?.intValue ?? 0
-        let snapshotNoteId = snapshot["noteId"] as? String ?? noteId
-        let snapshotSession = snapshot["sessionId"] as? String ?? currentSessionId
-        guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId else { return false }
+        let dirty = snapshot["dirty"] as? Bool ?? (seq > lastSavedSeq)
+        if !dirty || seq <= lastSavedSeq {
+            if dirty {
+                // 保存确认可能尚未被网页侧处理，重发 ack 让 dirty 状态归位。
+                let okResult = EditorSaveResult(ok: true, revision: revision, error: nil, isConflict: false)
+                sendAck(
+                    noteId: snapshotNoteId,
+                    sessionId: snapshotSession,
+                    seq: seq,
+                    result: okResult,
+                    fingerprint: NoteSnapshotStore.fingerprint(html)
+                )
+            }
+            return .clean
+        }
         let outcome = await saveSnapshot(noteId: snapshotNoteId, sessionId: snapshotSession, seq: seq, html: html)
-        return outcome.ok
+        return outcome.ok ? .saved : .failed
     }
 
     private func saveSnapshot(noteId: String, sessionId: String, seq: Int, html: String) async -> EditorSaveResult {

@@ -375,4 +375,57 @@ final class HelloMacTests: XCTestCase {
         XCTAssertEqual(summerReadings[2].hourOffset, -15)
         XCTAssertEqual(summerReadings[2].dayOffset, -1)
     }
+
+    func testDatabaseRecoversPreRestoreSnapshotWhenMainMissing() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hello-restore-recover-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let mainURL = root.appendingPathComponent("Hello.sqlite3")
+        let backupURL = root.appendingPathComponent("Hello.pre-restore-\(UUID().uuidString.lowercased()).sqlite3")
+        do {
+            let database = try Database(url: backupURL)
+            let repo = Repository(database: database)
+            _ = try await repo.saveLog(date: "2026-12-31", content: "恢复快照内容", expectedRevision: nil)
+            _ = try await database.async { try $0.execute("PRAGMA wal_checkpoint(TRUNCATE);") }
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: backupURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mainURL.path))
+
+        let recoveredDatabase = try Database(url: mainURL)
+        let recoveredRepo = Repository(database: recoveredDatabase)
+        let log = try await recoveredRepo.log(date: "2026-12-31")
+        XCTAssertEqual(log?.content, "恢复快照内容")
+    }
+
+    func testDatabaseFailedRestoreKeepsOriginalData() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try await repo.saveLog(date: "2026-12-30", content: "原始数据", expectedRevision: nil)
+        let badSource = root.appendingPathComponent("bad-backup.sqlite3")
+        try Data("not a sqlite database".utf8).write(to: badSource)
+        do {
+            try await repo.database.replaceDatabase(with: badSource)
+            XCTFail("无效备份文件应恢复失败")
+        } catch {
+            // 预期校验失败
+        }
+        let log = try await repo.log(date: "2026-12-30")
+        XCTAssertEqual(log?.content, "原始数据")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("Hello.sqlite3").path))
+    }
+
+    func testDatabaseErrorsDoNotExposeRawSQLiteMessage() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            _ = try await repo.database.async { db in
+                try db.query("SELECT * FROM missing_table;") { $0.text(0) }
+            }
+            XCTFail("查询不存在的表应失败")
+        } catch {
+            XCTAssertFalse(error.localizedDescription.contains("no such table"))
+            XCTAssertFalse(error.localizedDescription.contains("missing_table"))
+            XCTAssertTrue(error.localizedDescription.contains("数据读取失败"))
+        }
+    }
 }
