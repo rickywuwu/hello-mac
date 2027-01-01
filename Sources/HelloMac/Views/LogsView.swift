@@ -44,6 +44,13 @@ struct LogsView: View {
     @State private var expandedLogGroups: Set<String> = []
     @State private var collapsedLogGroups: Set<String> = []
     @State private var fullLogGroups: Set<String> = []
+    @State private var showFindReplace = false
+    @State private var findBarGeneration = 0
+    @State private var logFindQuery = ""
+    @State private var logReplacement = ""
+    @State private var logFindResult = FindReplaceResult.empty
+    @State private var logShowsReplace = false
+    @State private var lastLogFindQuery = ""
 
     private let logMonthPreviewLimit = 8
 
@@ -70,6 +77,10 @@ struct LogsView: View {
             if ProcessInfo.processInfo.environment["HELLO_OPEN_DATE_PICKER"] == "1" {
                 showDatePicker = true
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .helloFindRequested)) { _ in
+            showFindReplace = true
+            findBarGeneration += 1
         }
         .onDisappear {
             model.flushActiveEditor = nil
@@ -203,11 +214,16 @@ struct LogsView: View {
             .padding(.horizontal, 14)
 
             if model.logs.isEmpty {
-                Text("还没有日志，从今天开始记录吧。")
-                    .font(.system(size: 13))
-                    .foregroundStyle(helloSecondary)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 6)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("每天一点记录，留住工作的脉络。")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(helloText)
+                    Text("写下今天的第一笔，之后再慢慢回看。")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(helloSecondary)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
                 Spacer()
             } else if filteredLogs.isEmpty {
                 VStack(spacing: 8) {
@@ -456,6 +472,21 @@ struct LogsView: View {
                     .lineLimit(1)
 
                 Button {
+                    showFindReplace = true
+                    findBarGeneration += 1
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(helloSecondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .helloPointer()
+                .help("查找和替换（⌘F）")
+                .accessibilityLabel("查找和替换")
+
+                Button {
                     Task { _ = await saveCurrent(force: true) }
                 } label: {
                     SaveFloppyIcon(color: saveHovering ? helloText : helloSecondary)
@@ -475,6 +506,21 @@ struct LogsView: View {
             .padding(.vertical, 16)
 
             Divider()
+
+            if showFindReplace {
+                FindReplaceBar(
+                    query: $logFindQuery,
+                    replacement: $logReplacement,
+                    showsReplace: $logShowsReplace,
+                    result: logFindResult,
+                    onPrevious: { findLogMatch(direction: -1) },
+                    onNext: { findLogMatch(direction: 1) },
+                    onReplace: replaceLogCurrent,
+                    onReplaceAll: replaceAllLogMatches,
+                    onClose: { showFindReplace = false }
+                )
+                .id(findBarGeneration)
+            }
 
             formatToolbar
 
@@ -579,6 +625,36 @@ struct LogsView: View {
         }
         scheduleAutoSave()
         scheduleStatsRefresh()
+    }
+
+    private func findLogMatch(direction: Int) {
+        let restart = lastLogFindQuery != logFindQuery
+        logFindResult = richController.find(query: logFindQuery, direction: direction, restart: restart)
+        lastLogFindQuery = logFindQuery
+    }
+
+    private func replaceLogCurrent() {
+        guard !logFindQuery.isEmpty, richController.replaceCurrent(query: logFindQuery, replacement: logReplacement) else {
+            findLogMatch(direction: 1)
+            return
+        }
+        markDirty()
+        logFindResult = richController.find(query: logFindQuery, direction: 1, restart: false)
+        lastLogFindQuery = logFindQuery
+        model.showToast("已替换 1 处，可用 ⌘Z 撤销")
+    }
+
+    private func replaceAllLogMatches() {
+        let replaced = richController.replaceAll(query: logFindQuery, replacement: logReplacement)
+        guard replaced > 0 else {
+            findLogMatch(direction: 1)
+            return
+        }
+        markDirty()
+        let next = richController.find(query: logFindQuery, direction: 1, restart: true)
+        logFindResult = FindReplaceResult(index: next.index, count: next.count, replaced: replaced)
+        lastLogFindQuery = logFindQuery
+        model.showToast("已替换 \(replaced) 处，可用 ⌘Z 撤销")
     }
 
     /// 字数统计与占位状态按节流刷新，避免每次按键都触发整个日志页重新计算

@@ -235,6 +235,51 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         return snapshot.html
     }
 
+    func find(query: String, direction: Int = 1, restart: Bool = false) async -> FindReplaceResult {
+        await callFindReplaceMethod(
+            "find",
+            arguments: ["query": query, "direction": direction, "restart": restart]
+        )
+    }
+
+    func replaceCurrent(query: String, replacement: String) async -> FindReplaceResult {
+        await callFindReplaceMethod(
+            "replaceCurrent",
+            arguments: ["query": query, "direction": 1, "restart": false, "replacement": replacement]
+        )
+    }
+
+    func replaceAll(query: String, replacement: String) async -> FindReplaceResult {
+        await callFindReplaceMethod(
+            "replaceAll",
+            arguments: ["query": query, "direction": 1, "restart": false, "replacement": replacement]
+        )
+    }
+
+    private func callFindReplaceMethod(_ method: String, arguments: [String: Any]) async -> FindReplaceResult {
+        guard ready else { return .empty }
+        return await withCheckedContinuation { continuation in
+            let script = """
+            if (!window.HelloEditor || !window.HelloEditor.(method)) { return null; }
+            const result = window.HelloEditor.(method)(query, direction, restart, replacement);
+            return result == null ? null : JSON.stringify(result);
+            """
+            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { result in
+                guard case .success(let value) = result,
+                      let raw = value as? String,
+                      let data = raw.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    continuation.resume(returning: .empty)
+                    return
+                }
+                let index = (json["index"] as? NSNumber)?.intValue ?? 0
+                let count = (json["count"] as? NSNumber)?.intValue ?? 0
+                let replaced = (json["replaced"] as? NSNumber)?.intValue ?? 0
+                continuation.resume(returning: FindReplaceResult(index: index, count: count, replaced: replaced))
+            }
+        }
+    }
+
     private enum FlushPassOutcome {
         case clean
         case saved

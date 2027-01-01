@@ -80,6 +80,97 @@ final class LogRichTextController {
         textView.window?.makeFirstResponder(textView)
     }
 
+    func find(query: String, direction: Int = 1, restart: Bool = false) -> FindReplaceResult {
+        let matches = matchRanges(for: query)
+        guard !matches.isEmpty else { return .empty }
+
+        let selected = textView?.selectedRange() ?? NSRange(location: 0, length: 0)
+        let startIndex: Int
+        if restart {
+            startIndex = direction < 0 ? matches.count - 1 : 0
+        } else if direction < 0 {
+            startIndex = matches.lastIndex { $0.location < selected.location } ?? matches.count - 1
+        } else {
+            let nextLocation = selected.location + max(selected.length, 1)
+            startIndex = matches.firstIndex { $0.location >= nextLocation } ?? 0
+        }
+        let index = max(0, min(matches.count - 1, startIndex))
+        selectMatch(matches[index])
+        return FindReplaceResult(index: index + 1, count: matches.count, replaced: 0)
+    }
+
+    @discardableResult
+    func replaceCurrent(query: String, replacement: String) -> Bool {
+        guard !query.isEmpty, let textView, let storage = textView.textStorage else { return false }
+        let selected = textView.selectedRange()
+        let selectedText = (textView.string as NSString).substring(with: selected)
+        let range: NSRange
+        if selected.length > 0 && selectedText.compare(query, options: .caseInsensitive) == .orderedSame {
+            range = selected
+        } else {
+            let result = find(query: query, direction: 1, restart: false)
+            guard result.count > 0 else { return false }
+            range = textView.selectedRange()
+        }
+        guard range.length > 0 else { return false }
+        let attributes: [NSAttributedString.Key: Any]
+        if range.location < storage.length {
+            attributes = storage.attributes(at: range.location, effectiveRange: nil)
+        } else {
+            attributes = textView.typingAttributes
+        }
+        guard textView.shouldChangeText(in: range, replacementString: replacement) else { return false }
+        storage.replaceCharacters(in: range, with: NSAttributedString(string: replacement, attributes: attributes))
+        textView.didChangeText()
+        textView.setSelectedRange(NSRange(location: range.location + (replacement as NSString).length, length: 0))
+        (textView as? LogTextView)?.refreshEmptyParagraphSpacing()
+        return true
+    }
+
+    func replaceAll(query: String, replacement: String) -> Int {
+        guard !query.isEmpty, let textView, let storage = textView.textStorage else { return 0 }
+        let matches = matchRanges(for: query)
+        guard !matches.isEmpty else { return 0 }
+        let originalSelection = textView.selectedRange()
+        textView.undoManager?.beginUndoGrouping()
+        var replaced = 0
+        for range in matches.reversed() {
+            guard range.location + range.length <= storage.length else { continue }
+            let attributes = storage.attributes(at: range.location, effectiveRange: nil)
+            guard textView.shouldChangeText(in: range, replacementString: replacement) else { continue }
+            storage.replaceCharacters(in: range, with: NSAttributedString(string: replacement, attributes: attributes))
+            textView.didChangeText()
+            replaced += 1
+        }
+        textView.undoManager?.endUndoGrouping()
+        let caret = min(originalSelection.location, (textView.string as NSString).length)
+        textView.setSelectedRange(NSRange(location: caret, length: 0))
+        (textView as? LogTextView)?.refreshEmptyParagraphSpacing()
+        return replaced
+    }
+
+    private func matchRanges(for query: String) -> [NSRange] {
+        guard let textView, !query.isEmpty else { return [] }
+        let source = textView.string as NSString
+        var result: [NSRange] = []
+        var location = 0
+        while location < source.length {
+            let searchRange = NSRange(location: location, length: source.length - location)
+            let match = source.range(of: query, options: [.caseInsensitive], range: searchRange)
+            guard match.location != NSNotFound else { break }
+            result.append(match)
+            location = max(match.location + max(match.length, 1), location + 1)
+        }
+        return result
+    }
+
+    private func selectMatch(_ range: NSRange) {
+        guard let textView else { return }
+        textView.setSelectedRange(range)
+        textView.scrollRangeToVisible(range)
+        textView.window?.makeFirstResponder(textView)
+    }
+
     /// 读取当前正文与富文本 HTML；纯文本无格式时 html 返回空，保持旧日志轻量存储
     func snapshot() -> (plain: String, html: String) {
         guard let textView, let storage = textView.textStorage else { return ("", "") }

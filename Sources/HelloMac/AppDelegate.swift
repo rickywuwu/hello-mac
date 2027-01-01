@@ -218,6 +218,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.terminate(nil)
     }
 
+    @objc private func findAction() {
+        NotificationCenter.default.post(name: .helloFindRequested, object: nil)
+    }
+
     // MARK: - 菜单、状态栏与快捷键
 
     private func buildMenu() {
@@ -250,6 +254,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         editMenu.addItem(withTitle: "复制", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(.separator())
+        let find = editMenu.addItem(withTitle: "查找…", action: #selector(findAction), keyEquivalent: "f")
+        find.target = self
         editMenuItem.submenu = editMenu
 
         let viewMenuItem = NSMenuItem()

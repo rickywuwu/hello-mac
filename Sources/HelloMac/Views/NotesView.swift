@@ -12,6 +12,14 @@ struct NotesView: View {
     @State private var showDeleteNote = false
     @State private var folderToDelete: Folder?
     @State private var tagToDelete: NoteTag?
+    @State private var showFindReplace = false
+    @State private var findBarGeneration = 0
+    @State private var noteFindQuery = ""
+    @State private var noteReplacement = ""
+    @State private var noteFindResult = FindReplaceResult.empty
+    @State private var noteShowsReplace = false
+    @State private var lastNoteFindQuery = ""
+    @State private var findRequestID = 0
 
     init(model: AppModel) {
         _vm = StateObject(wrappedValue: NotesViewModel(model: model))
@@ -52,6 +60,11 @@ struct NotesView: View {
                 model.resetEditorCaches = nil
             }
             .onAppear { syncNoteHighlight() }
+            .onReceive(NotificationCenter.default.publisher(for: .helloFindRequested)) { _ in
+                guard vm.selectedNote != nil else { return }
+                showFindReplace = true
+                findBarGeneration += 1
+            }
             .onChange(of: vm.query) { _ in
                 highlightedNoteId = nil
                 vm.scheduleSearch()
@@ -290,7 +303,7 @@ struct NotesView: View {
             .frame(height: 56)
             Rectangle().fill(helloBorder).frame(height: 1)
             if vm.notes.isEmpty && !vm.loadingNotes {
-                EmptyStateView(icon: "note.text", title: "没有笔记", message: "点击左上角新建笔记。")
+                EmptyStateView(icon: "note.text", title: "把想法先放在这里", message: "方案、复盘和灵感，都可以慢慢写。点击左上角新建笔记。")
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -420,6 +433,21 @@ struct NotesView: View {
                         Text(vm.saveStatus)
                             .font(.system(size: 12.5))
                             .foregroundStyle(vm.saveState == "error" ? .red : helloSecondary)
+
+                        Button {
+                            showFindReplace = true
+                            findBarGeneration += 1
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(helloSecondary)
+                                .frame(width: 30, height: 28)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .helloPointer()
+                        .help("查找和替换（⌘F）")
+                        .accessibilityLabel("查找和替换")
                     }
                     HStack(spacing: 10) {
                         Menu {
@@ -491,6 +519,20 @@ struct NotesView: View {
                 .padding(.top, 20)
                 .padding(.bottom, 14)
                 Rectangle().fill(helloBorder).frame(height: 1)
+                if showFindReplace {
+                    FindReplaceBar(
+                        query: $noteFindQuery,
+                        replacement: $noteReplacement,
+                        showsReplace: $noteShowsReplace,
+                        result: noteFindResult,
+                        onPrevious: { findNoteMatch(direction: -1) },
+                        onNext: { findNoteMatch(direction: 1) },
+                        onReplace: replaceNoteCurrent,
+                        onReplaceAll: replaceAllNoteMatches,
+                        onClose: { showFindReplace = false }
+                    )
+                    .id(findBarGeneration)
+                }
                 ZStack {
                     EditorWebView(controller: vm.editor)
                     if vm.loadingNote {
@@ -500,7 +542,52 @@ struct NotesView: View {
             }
             .background(helloSurface)
         } else {
-            EmptyStateView(icon: "note.text", title: "选择或新建一条笔记", message: "支持图片、表格、代码块与列表。")
+            EmptyStateView(icon: "note.text", title: "选择或新建一条笔记", message: "把想法、方案与复盘沉淀下来。支持图片、表格、代码块与列表。")
+        }
+    }
+
+    private func findNoteMatch(direction: Int) {
+        let query = noteFindQuery
+        let restart = lastNoteFindQuery != query
+        findRequestID += 1
+        let requestID = findRequestID
+        Task { @MainActor in
+            let result = await vm.editor.find(query: query, direction: direction, restart: restart)
+            guard requestID == findRequestID, query == noteFindQuery else { return }
+            noteFindResult = result
+            lastNoteFindQuery = query
+        }
+    }
+
+    private func replaceNoteCurrent() {
+        let query = noteFindQuery
+        guard !query.isEmpty else { return }
+        findRequestID += 1
+        let requestID = findRequestID
+        Task { @MainActor in
+            let result = await vm.editor.replaceCurrent(query: query, replacement: noteReplacement)
+            guard requestID == findRequestID, query == noteFindQuery else { return }
+            noteFindResult = result
+            lastNoteFindQuery = query
+            if result.replaced > 0 {
+                model.showToast("已替换 1 处，可用 ⌘Z 撤销")
+            }
+        }
+    }
+
+    private func replaceAllNoteMatches() {
+        let query = noteFindQuery
+        guard !query.isEmpty else { return }
+        findRequestID += 1
+        let requestID = findRequestID
+        Task { @MainActor in
+            let result = await vm.editor.replaceAll(query: query, replacement: noteReplacement)
+            guard requestID == findRequestID, query == noteFindQuery else { return }
+            noteFindResult = result
+            lastNoteFindQuery = query
+            if result.replaced > 0 {
+                model.showToast("已替换 \(result.replaced) 处，可用 ⌘Z 撤销")
+            }
         }
     }
 

@@ -463,6 +463,142 @@
         bar.dataset.helloImageWired = '1';
       }
 
+      const findState = { query: '', activeIndex: -1 };
+
+      function findTextNodes() {
+        const root = document.querySelector('[data-slate-editor]');
+        if (!root) return { nodes: [], text: '' };
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        let text = '';
+        let node = walker.nextNode();
+        while (node) {
+          const value = node.nodeValue || '';
+          if (value) {
+            nodes.push({ node, start: text.length, end: text.length + value.length });
+            text += value;
+          }
+          node = walker.nextNode();
+        }
+        return { nodes, text };
+      }
+
+      function collectFindMatches(query) {
+        const needle = String(query || '');
+        if (!needle) return { nodes: [], matches: [] };
+        const found = findTextNodes();
+        const source = found.text.toLocaleLowerCase();
+        const target = needle.toLocaleLowerCase();
+        const matches = [];
+        let cursor = 0;
+        while (cursor < source.length) {
+          const index = source.indexOf(target, cursor);
+          if (index < 0) break;
+          matches.push({ start: index, end: index + target.length });
+          cursor = index + Math.max(target.length, 1);
+        }
+        return { nodes: found.nodes, matches };
+      }
+
+      function domPointForOffset(nodes, offset, isEnd) {
+        if (!nodes.length) return null;
+        for (const item of nodes) {
+          if (offset < item.end || (isEnd && offset === item.end)) {
+            return { node: item.node, offset: Math.max(0, offset - item.start) };
+          }
+        }
+        const last = nodes[nodes.length - 1];
+        return { node: last.node, offset: (last.node.nodeValue || '').length };
+      }
+
+      function selectFindMatch(nodes, match) {
+        const start = domPointForOffset(nodes, match.start, false);
+        const end = domPointForOffset(nodes, match.end, true);
+        if (!start || !end || !editor) return false;
+        const domRange = document.createRange();
+        domRange.setStart(start.node, start.offset);
+        domRange.setEnd(end.node, end.offset);
+        try {
+          const slateRange = window.wangEditor.DomEditor.toSlateRange(editor, domRange, { exactMatch: false });
+          editor.select(slateRange);
+          editor.focus();
+        } catch (error) {
+          const selection = window.getSelection();
+          if (!selection) return false;
+          selection.removeAllRanges();
+          selection.addRange(domRange);
+          return false;
+        }
+        const element = start.node.parentElement;
+        if (element) element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+        return true;
+      }
+
+      function findEditorMatch(query, direction = 1, restart = false) {
+        const found = collectFindMatches(query);
+        if (!found.matches.length) {
+          findState.query = String(query || '');
+          findState.activeIndex = -1;
+          return { index: 0, count: 0, replaced: 0 };
+        }
+        const isNewQuery = restart || findState.query !== String(query || '');
+        let index;
+        if (isNewQuery) {
+          index = direction < 0 ? found.matches.length - 1 : 0;
+        } else {
+          const step = direction < 0 ? -1 : 1;
+          index = findState.activeIndex < 0 ? (step < 0 ? found.matches.length - 1 : 0) : findState.activeIndex + step;
+          if (index < 0) index = found.matches.length - 1;
+          if (index >= found.matches.length) index = 0;
+        }
+        findState.query = String(query || '');
+        findState.activeIndex = index;
+        selectFindMatch(found.nodes, found.matches[index]);
+        return { index: index + 1, count: found.matches.length, replaced: 0 };
+      }
+
+      function replaceEditorMatch(query, replacement) {
+        const found = collectFindMatches(query);
+        if (!found.matches.length || !editor) return { index: 0, count: 0, replaced: 0 };
+        let index = findState.query === String(query || '') ? findState.activeIndex : 0;
+        if (index < 0 || index >= found.matches.length) index = 0;
+        if (!selectFindMatch(found.nodes, found.matches[index])) return { index: 0, count: 0, replaced: 0 };
+        try {
+          editor.deleteFragment();
+          if (replacement) editor.insertText(String(replacement));
+        } catch (error) {
+          console.error('replace match failed', error);
+          return { index: 0, count: 0, replaced: 0 };
+        }
+        const next = findEditorMatch(query, 1, false);
+        next.replaced = 1;
+        return next;
+      }
+
+      function replaceAllEditorMatches(query, replacement) {
+        const initial = collectFindMatches(query);
+        if (!initial.matches.length || !editor) return { index: 0, count: 0, replaced: 0 };
+        const total = initial.matches.length;
+        let replaced = 0;
+        for (let i = total - 1; i >= 0; i -= 1) {
+          const current = collectFindMatches(query);
+          const match = current.matches[i];
+          if (!match || !selectFindMatch(current.nodes, match)) continue;
+          try {
+            editor.deleteFragment();
+            if (replacement) editor.insertText(String(replacement));
+            replaced += 1;
+          } catch (error) {
+            console.error('replace all failed', error);
+            break;
+          }
+        }
+        findState.query = String(query || '');
+        findState.activeIndex = -1;
+        const remaining = collectFindMatches(query).matches.length;
+        return { index: 0, count: remaining, replaced };
+      }
+
       function create() {
         const { createEditor, createToolbar } = window.wangEditor;
         editor = createEditor({
@@ -658,6 +794,15 @@
           },
           getPlainText() {
             return editor ? editor.getText() : '';
+          },
+          find(query, direction = 1, restart = false) {
+            return findEditorMatch(query, Number(direction) || 1, Boolean(restart));
+          },
+          replaceCurrent(query, direction, restart, replacement) {
+            return replaceEditorMatch(query, replacement || '');
+          },
+          replaceAll(query, direction, restart, replacement) {
+            return replaceAllEditorMatches(query, replacement || '');
           }
         };
 
