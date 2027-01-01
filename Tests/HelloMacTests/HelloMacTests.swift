@@ -428,4 +428,15 @@ final class HelloMacTests: XCTestCase {
             XCTAssertTrue(error.localizedDescription.contains("数据读取失败"))
         }
     }
+
+    func testEditorBridgeSnapshotDecodesSerializedFlushPayload() throws {
+        let json = #"{"noteId":"note-1","sessionId":"session-1","seq":7,"revision":3,"html":"<p>内容</p>","dirty":true}"#
+        let snapshot = try XCTUnwrap(EditorBridgeSnapshot(json: json))
+        XCTAssertEqual(snapshot.noteId, "note-1")
+        XCTAssertEqual(snapshot.sessionId, "session-1")
+        XCTAssertEqual(snapshot.seq, 7)
+        XCTAssertEqual(snapshot.revision, 3)
+        XCTAssertEqual(snapshot.html, "<p>内容</p>")
+        XCTAssertTrue(snapshot.dirty)
+    }
 }

@@ -226,15 +226,13 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
 
     func snapshotHTML() async -> String? {
         guard ready, currentNoteId != nil else { return nil }
-        let result = await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
-            webView.callAsyncJavaScript("return window.HelloEditor ? window.HelloEditor.flush() : null;", arguments: [:], in: nil, in: .page) { result in
-                switch result {
-                case .success(let value): continuation.resume(returning: value)
-                case .failure: continuation.resume(returning: nil)
-                }
-            }
+        let result = await requestFlushPayload()
+        guard case .success(let value) = result,
+              let raw = value as? String,
+              let snapshot = EditorBridgeSnapshot(json: raw) else {
+            return nil
         }
-        return (result as? [String: Any])?["html"] as? String
+        return snapshot.html
     }
 
     private enum FlushPassOutcome {
@@ -292,17 +290,11 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
 
     private func performFlushPass() async -> FlushPassOutcome {
         guard let noteId = currentNoteId else { return .clean }
-        let result: Result<Any?, Error> = await withCheckedContinuation { continuation in
-            webView.callAsyncJavaScript("return window.HelloEditor ? window.HelloEditor.flush() : null;", arguments: [:], in: nil, in: .page) { result in
-                switch result {
-                case .success(let value): continuation.resume(returning: .success(value))
-                case .failure(let error): continuation.resume(returning: .failure(error))
-                }
-            }
-        }
+        let result = await requestFlushPayload()
         let value: Any?
         switch result {
-        case .failure:
+        case .failure(let error):
+            OperationLog.shared.record(module: "笔记", action: "编辑器保存桥接", error: error.localizedDescription)
             onBridgeError?("保存失败，请稍后重试")
             return .failed
         case .success(let snapshotValue):
@@ -312,18 +304,22 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             // 没有打开的笔记或编辑器无需保存，视为干净状态。
             return .clean
         }
-        guard let snapshot = value as? [String: Any],
-              let snapshotNoteId = snapshot["noteId"] as? String,
-              let snapshotSession = snapshot["sessionId"] as? String else {
+        guard let raw = value as? String,
+              let snapshot = EditorBridgeSnapshot(json: raw) else {
+            let valueType = String(describing: type(of: value))
+            OperationLog.shared.record(module: "笔记", action: "编辑器保存桥接", error: "返回内容格式无效", detail: "type=\(valueType)")
             onBridgeError?("编辑器未返回可保存内容，请稍后重试")
             return .failed
         }
+        let snapshotNoteId = snapshot.noteId
+        let snapshotSession = snapshot.sessionId
         guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId, snapshotNoteId == noteId else {
+            OperationLog.shared.record(module: "笔记", action: "编辑器保存桥接", error: "会话已过期", detail: "note=\(String(snapshotNoteId.prefix(8)))")
             return .failed
         }
-        let html = snapshot["html"] as? String ?? ""
-        let seq = (snapshot["seq"] as? NSNumber)?.intValue ?? 0
-        let dirty = snapshot["dirty"] as? Bool ?? (seq > lastSavedSeq)
+        let html = snapshot.html
+        let seq = snapshot.seq
+        let dirty = snapshot.dirty || seq > lastSavedSeq
         if !dirty || seq <= lastSavedSeq {
             if dirty {
                 // 保存确认可能尚未被网页侧处理，重发 ack 让 dirty 状态归位。
@@ -340,6 +336,24 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         }
         let outcome = await saveSnapshot(noteId: snapshotNoteId, sessionId: snapshotSession, seq: seq, html: html)
         return outcome.ok ? .saved : .failed
+    }
+
+    private func requestFlushPayload() async -> Result<Any?, Error> {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Result<Any?, Error>, Never>) in
+            // 不直接返回 JavaScript object。WKWebView 在不同版本/上下文下可能将其桥接为
+            // NSDictionary、JSValue 或其他类型，导致保存内容被误判为无效。
+            let script = """
+            if (!window.HelloEditor) { return null; }
+            const snapshot = window.HelloEditor.flush();
+            return snapshot == null ? null : JSON.stringify(snapshot);
+            """
+            webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value): continuation.resume(returning: .success(value))
+                case .failure(let error): continuation.resume(returning: .failure(error))
+                }
+            }
+        }
     }
 
     private func saveSnapshot(noteId: String, sessionId: String, seq: Int, html: String) async -> EditorSaveResult {
