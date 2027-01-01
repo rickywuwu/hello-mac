@@ -71,10 +71,17 @@
       color: var(--h-ink);
       font-size: 16px;
       line-height: 1.75;
+      caret-color: transparent;
       padding: 0 !important;
       min-height: 300px;
     }
     .w-e-text-container [data-slate-editor] p { line-height: 1.75; margin: 0 0 8px; }
+    /* Slate 空段落使用零宽占位节点，单独收窄行盒，避免空笔记光标按 28px 行高放大。 */
+    .w-e-text-container [data-slate-editor] p:has([data-slate-zero-width="n"]),
+    .w-e-text-container [data-slate-editor] p:has(> br:only-child) {
+      line-height: 1.125 !important;
+      min-height: 18px;
+    }
     .w-e-text-container [data-slate-editor] h1 { font-size: 28px; font-weight: 700; margin: 8px 0 16px; line-height: 1.35; }
     .w-e-text-container [data-slate-editor] h2 { font-size: 22px; font-weight: 650; margin: 14px 0 10px; line-height: 1.4; }
     .w-e-text-container [data-slate-editor] h3 { font-size: 18px; font-weight: 600; margin: 12px 0 8px; }
@@ -132,6 +139,21 @@
       border-radius: 0 6px 6px 0;
     }
     .w-e-text-container ::selection, .w-e-text-container *::selection { background: var(--h-selection); }
+    #hello-caret {
+      position: fixed;
+      z-index: 2000;
+      display: none;
+      width: 2px;
+      height: 18px;
+      border-radius: 1px;
+      background: var(--h-ink);
+      pointer-events: none;
+      animation: hello-caret-blink 1.1s steps(1, end) infinite;
+    }
+    @keyframes hello-caret-blink {
+      0%, 44% { opacity: 1; }
+      45%, 100% { opacity: 0; }
+    }
     .w-e-hover-bar {
       background: var(--h-bg) !important;
       color: var(--h-ink) !important;
@@ -153,13 +175,14 @@
 <body>
   <div id="toolbar"></div>
   <div id="editor-scroll"><div id="editor-container"></div></div>
+  <div id="hello-caret" aria-hidden="true"></div>
   <script src="./wangeditor.js"></script>
   <script>
     (function () {
       'use strict';
 
       const toolbarKeys = [
-        'headerSelect', 'bold', 'italic', 'underline', 'through', 'code', '|',
+        'headerSelect', 'fontSize', 'bold', 'italic', 'underline', 'through', 'code', '|',
         'color', 'bgColor', '|',
         'insertLink', 'insertImage', '|',
         'bulletedList', 'numberedList', '|',
@@ -169,6 +192,7 @@
 
       let editor = null;
       let toolbar = null;
+      let customCaret = null;
       let state = {
         noteId: null,
         sessionId: null,
@@ -187,6 +211,42 @@
       const snapshotCacheMaxBytes = 32 * 1024 * 1024;
       let snapshotCacheBytes = 0;
       let snapshotCacheTimer = null;
+
+      function hideCustomCaret() {
+        if (customCaret) customCaret.style.display = 'none';
+      }
+
+      function updateCustomCaret() {
+        if (!customCaret) customCaret = document.getElementById('hello-caret');
+        const root = document.querySelector('[data-slate-editor]');
+        const selection = window.getSelection();
+        if (!customCaret || !root || document.activeElement !== root || !selection || selection.rangeCount === 0 || !selection.isCollapsed || !root.contains(selection.anchorNode)) {
+          hideCustomCaret();
+          return;
+        }
+        const range = selection.getRangeAt(0);
+        const rect = range.getClientRects()[0] || range.getBoundingClientRect();
+        if (!rect || (!rect.height && !rect.width)) {
+          hideCustomCaret();
+          return;
+        }
+        customCaret.style.left = `${Math.round(rect.left)}px`;
+        customCaret.style.top = `${Math.round(rect.top + ((rect.height || 18) - 18) / 2)}px`;
+        customCaret.style.display = 'block';
+      }
+
+      function installCustomCaret() {
+        customCaret = document.getElementById('hello-caret');
+        const root = document.querySelector('[data-slate-editor]');
+        if (!customCaret || !root) return;
+        document.addEventListener('selectionchange', () => requestAnimationFrame(updateCustomCaret));
+        ['keyup', 'mouseup', 'input', 'focus'].forEach((eventName) => {
+          root.addEventListener(eventName, () => requestAnimationFrame(updateCustomCaret));
+        });
+        root.addEventListener('blur', hideCustomCaret);
+        window.addEventListener('resize', updateCustomCaret);
+        document.getElementById('editor-scroll')?.addEventListener('scroll', updateCustomCaret, { passive: true });
+      }
 
       function post(message) {
         try {
@@ -466,7 +526,8 @@
       const findState = { query: '', activeIndex: -1 };
 
       function findTextNodes() {
-        const root = document.querySelector('[data-slate-editor]');
+        const root = document.querySelector('[data-slate-editor]')
+          || document.querySelector('[contenteditable="true"]');
         if (!root) return { nodes: [], text: '' };
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         const nodes = [];
@@ -521,7 +582,6 @@
         try {
           const slateRange = window.wangEditor.DomEditor.toSlateRange(editor, domRange, { exactMatch: false });
           editor.select(slateRange);
-          editor.focus();
         } catch (error) {
           const selection = window.getSelection();
           if (!selection) return false;
@@ -607,6 +667,9 @@
           config: {
             placeholder: '开始记录你的想法…',
             hoverbarKeys: { text: { menuKeys: [] } },
+            MENU_CONF: {
+              fontSize: { fontSizeList: ['13px', '14px', '16px', '18px', '22px', '28px'] }
+            },
             onChange: () => handleChange()
           },
           mode: 'default'
@@ -617,6 +680,7 @@
           config: { toolbarKeys },
           mode: 'default'
         });
+        installCustomCaret();
         // wangEditor 会在下一帧完成工具条 DOM，等原生菜单按钮生成后再接管点击。
         requestAnimationFrame(wireNativeImageButton);
 

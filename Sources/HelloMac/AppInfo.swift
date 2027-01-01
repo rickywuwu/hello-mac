@@ -6,14 +6,14 @@ enum AppInfo {
         if let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String, !value.isEmpty {
             return value
         }
-        return "1.0.8"
+        return "1.0.10"
     }()
 
     static let build: String = {
         if let value = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, !value.isEmpty {
             return value
         }
-        return "47"
+        return "49"
     }()
 
     static let versionLabel = "v\(version)"

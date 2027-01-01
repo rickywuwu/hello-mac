@@ -65,6 +65,9 @@ struct NotesView: View {
                 showFindReplace = true
                 findBarGeneration += 1
             }
+            .onChange(of: noteFindQuery) { _ in
+                findNoteMatch(direction: 1)
+            }
             .onChange(of: vm.query) { _ in
                 highlightedNoteId = nil
                 vm.scheduleSearch()
@@ -79,6 +82,10 @@ struct NotesView: View {
             .onChange(of: vm.selectedNote?.summary.id) { id in
                 guard let id, vm.notes.contains(where: { $0.id == id }) else { return }
                 highlightedNoteId = id
+                if !noteFindQuery.isEmpty {
+                    lastNoteFindQuery = ""
+                    findNoteMatch(direction: 1)
+                }
             }
             .onChange(of: model.notesVersion) { _ in Task { await vm.reloadAfterDataChange() } }
             .onChange(of: model.themeMode) { _ in vm.applyTheme() }

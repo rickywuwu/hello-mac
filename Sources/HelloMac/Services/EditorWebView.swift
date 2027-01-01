@@ -260,8 +260,8 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         guard ready else { return .empty }
         return await withCheckedContinuation { continuation in
             let script = """
-            if (!window.HelloEditor || !window.HelloEditor.(method)) { return null; }
-            const result = window.HelloEditor.(method)(query, direction, restart, replacement);
+            if (!window.HelloEditor || typeof window.HelloEditor.\(method) !== 'function') { return null; }
+            const result = window.HelloEditor.\(method)(query, direction, restart, replacement);
             return result == null ? null : JSON.stringify(result);
             """
             webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { result in

@@ -142,9 +142,6 @@ struct FindReplaceBar: View {
                 .font(.system(size: 13.5))
                 .focused($focusedField, equals: focus)
                 .onSubmit(onSubmit)
-                .onChange(of: text.wrappedValue) { _ in
-                    if focus == .query { onNext() }
-                }
             if !text.wrappedValue.isEmpty {
                 Button { text.wrappedValue = "" } label: {
                     Image(systemName: "xmark.circle.fill")

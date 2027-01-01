@@ -45,7 +45,7 @@ enum LogRichTextStyle {
         result.enumerateAttributes(in: full, options: []) { attrs, range, _ in
             let sourceFont = attrs[.font] as? NSFont
             let sourceParagraph = attrs[.paragraphStyle] as? NSParagraphStyle
-            let size = max(fontSize, sourceFont?.pointSize ?? fontSize)
+            let size = sourceFont?.pointSize ?? fontSize
             let traits = sourceFont.map { manager.traits(of: $0) } ?? []
             let isBold = traits.contains(.boldFontMask)
             let isItalic = traits.contains(.italicFontMask)
@@ -168,7 +168,6 @@ final class LogRichTextController {
         guard let textView else { return }
         textView.setSelectedRange(range)
         textView.scrollRangeToVisible(range)
-        textView.window?.makeFirstResponder(textView)
     }
 
     /// 读取当前正文与富文本 HTML；纯文本无格式时 html 返回空，保持旧日志轻量存储
@@ -191,7 +190,7 @@ final class LogRichTextController {
         storage.enumerateAttributes(in: full, options: [.longestEffectiveRangeNotRequired]) { attrs, _, stop in
             if let font = attrs[.font] as? NSFont {
                 let traits = NSFontManager.shared.traits(of: font)
-                if font.pointSize > LogRichTextStyle.fontSize + 1
+                if abs(font.pointSize - LogRichTextStyle.fontSize) > 0.5
                     || traits.contains(.boldFontMask)
                     || traits.contains(.italicFontMask)
                     || font.fontDescriptor.symbolicTraits.contains(.monoSpace) {
@@ -221,6 +220,44 @@ final class LogRichTextController {
 
     func toggleBold() {
         toggleFontTrait(.boldFontMask)
+    }
+
+    /// 设置当前选区或后续输入的字号，保留加粗、斜体和等宽字体属性。
+    func setFontSize(_ size: CGFloat) {
+        guard size >= 10, size <= 72, let textView, let storage = textView.textStorage else { return }
+        let range = textView.selectedRange()
+        if range.length == 0 {
+            var attrs = textView.typingAttributes
+            let font = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
+            attrs[.font] = resizedFont(font, to: size)
+            attrs[.foregroundColor] = NSColor.labelColor
+            textView.typingAttributes = attrs
+            return
+        }
+        guard tvCanChange(textView, range: range) else { return }
+        storage.beginEditing()
+        storage.enumerateAttributes(in: range, options: []) { attrs, subRange, _ in
+            let font = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
+            storage.addAttribute(.font, value: resizedFont(font, to: size), range: subRange)
+            storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: subRange)
+        }
+        storage.endEditing()
+        textView.didChangeText()
+    }
+
+    private func resizedFont(_ font: NSFont, to size: CGFloat) -> NSFont {
+        let manager = NSFontManager.shared
+        let traits = manager.traits(of: font)
+        let isBold = traits.contains(.boldFontMask)
+        let isItalic = traits.contains(.italicFontMask)
+        let isMono = font.fontDescriptor.symbolicTraits.contains(.monoSpace)
+        if isMono {
+            return LogRichTextStyle.monoFont(size: size, bold: isBold, italic: isItalic)
+        }
+        var result = NSFont.systemFont(ofSize: size)
+        if isBold { result = manager.convert(result, toHaveTrait: .boldFontMask) }
+        if isItalic { result = manager.convert(result, toHaveTrait: .italicFontMask) }
+        return result
     }
 
     func toggleItalic() {

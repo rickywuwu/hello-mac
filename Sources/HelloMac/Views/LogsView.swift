@@ -104,6 +104,9 @@ struct LogsView: View {
         .onChange(of: logSearchText) { _ in
             syncLogHighlight()
         }
+        .onChange(of: logFindQuery) { _ in
+            findLogMatch(direction: 1)
+        }
         .onChange(of: groupingMode) { _ in
             expandedLogGroups.removeAll()
             collapsedLogGroups.removeAll()
@@ -568,6 +571,7 @@ struct LogsView: View {
 
     private var formatToolbar: some View {
         HStack(spacing: 3) {
+            fontSizeMenu
             formatButton(icon: "bold", help: "加粗") { richController.toggleBold() }
             formatButton(icon: "italic", help: "斜体") { richController.toggleItalic() }
             formatButton(icon: "underline", help: "下划线") { richController.toggleUnderline() }
@@ -588,6 +592,29 @@ struct LogsView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 7)
         .background(helloSurface)
+    }
+
+    private var fontSizeMenu: some View {
+        Menu {
+            ForEach([13, 14, 16, 18, 22, 28], id: \.self) { size in
+                Button("\(size) pt") {
+                    richController.setFontSize(CGFloat(size))
+                    richController.focus()
+                }
+            }
+        } label: {
+            Label("字号", systemImage: "textformat.size")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(helloSecondary)
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .helloPointer()
+        .help("调整字号")
+        .disabled(isLoading)
     }
 
     private func formatButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
