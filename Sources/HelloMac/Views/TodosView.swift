@@ -45,6 +45,7 @@ struct TodosView: View {
     @State private var errorMessage: String?
     @State private var highlightedTodoId: String?
     @State private var visibleLimit = 40
+    @State private var isAddingTodo = false
 
     private let pageSize = 40
 
@@ -185,6 +186,7 @@ struct TodosView: View {
                     TextField("添加待办，按回车保存", text: $newTitle)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14.5))
+                        .disabled(isAddingTodo)
                         .onSubmit { Task { await addTodo() } }
                 }
                 .padding(.horizontal, 12)
@@ -195,13 +197,20 @@ struct TodosView: View {
                 Button {
                     Task { await addTodo() }
                 } label: {
-                    Label("添加", systemImage: "plus")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .padding(.horizontal, 4)
+                    Group {
+                        if isAddingTodo {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("添加", systemImage: "plus")
+                        }
+                    }
+                    .font(.system(size: 13.5, weight: .medium))
+                    .padding(.horizontal, 4)
                 }
                 .buttonStyle(.borderedProminent).helloPointer()
                 .tint(helloAccent)
                 .controlSize(.large)
+                .disabled(isAddingTodo)
             }
             HStack(spacing: 22) {
                 HStack(spacing: 8) {
@@ -472,7 +481,9 @@ struct TodosView: View {
 
     private func addTodo() async {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isAddingTodo else { return }
+        isAddingTodo = true
+        defer { isAddingTodo = false }
         var dueDateKey: String? = nil
         var dueMinutes: Int? = nil
         var reminderMinutes: Int? = nil

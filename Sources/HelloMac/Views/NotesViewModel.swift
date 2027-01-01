@@ -26,6 +26,7 @@ final class NotesViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private var searchTask: Task<Void, Never>?
+    private var refreshGeneration = 0
     private var metadataTask: Task<Void, Never>?
     private var selectionTask: Task<Void, Never>?
     private var pendingSelection: (summary: NoteSummary, generation: Int)?
@@ -132,31 +133,51 @@ final class NotesViewModel: ObservableObject {
 
     func scheduleSearch() {
         searchTask?.cancel()
+        refreshGeneration += 1
+        let generation = refreshGeneration
         searchTask = Task {
             try? await Task.sleep(nanoseconds: 220_000_000)
             guard !Task.isCancelled else { return }
-            await refreshNotes()
+            await refreshNotes(generation: generation)
         }
     }
 
-    func refreshNotes(append: Bool = false) async {
+    func refreshNotes(append: Bool = false, generation: Int? = nil) async {
         let started = DispatchTime.now().uptimeNanoseconds
+        let queryAtStart = query
+        let folderAtStart = folderFilter
+        let tagAtStart = selectedTagId
+        let isCurrent = {
+            (generation == nil || generation == self.refreshGeneration)
+                && self.query == queryAtStart
+                && self.folderFilter == folderAtStart
+                && self.selectedTagId == tagAtStart
+        }
         if !append { loadingNotes = true }
-        defer { loadingNotes = false }
+        defer {
+            if isCurrent() {
+                loadingNotes = false
+            }
+        }
         do {
             if !append {
-                async let countTask = model.repository.countNotes(query: query, filter: folderFilter, tagId: selectedTagId)
-                async let listTask = model.repository.listNotes(query: query, filter: folderFilter, tagId: selectedTagId, limit: 120, offset: 0)
-                total = try await countTask
-                notes = try await listTask
+                async let countTask = model.repository.countNotes(query: queryAtStart, filter: folderAtStart, tagId: tagAtStart)
+                async let listTask = model.repository.listNotes(query: queryAtStart, filter: folderAtStart, tagId: tagAtStart, limit: 120, offset: 0)
+                let count = try await countTask
+                let list = try await listTask
+                guard isCurrent() else { return }
+                total = count
+                notes = list
             } else {
-                let more = try await model.repository.listNotes(query: query, filter: folderFilter, tagId: selectedTagId, limit: 120, offset: notes.count)
+                let more = try await model.repository.listNotes(query: queryAtStart, filter: folderAtStart, tagId: tagAtStart, limit: 120, offset: notes.count)
+                guard isCurrent() else { return }
                 let existing = Set(notes.map(\.id))
                 notes.append(contentsOf: more.filter { !existing.contains($0.id) })
             }
             let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
             OperationLog.shared.recordIfNeeded(module: "笔记", action: append ? "加载更多" : "加载列表", durationMs: durationMs, thresholdMs: 150)
         } catch {
+            guard isCurrent() else { return }
             OperationLog.shared.record(module: "笔记", action: append ? "加载更多" : "加载列表", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription)
             errorMessage = error.localizedDescription
         }
@@ -168,11 +189,15 @@ final class NotesViewModel: ObservableObject {
     }
 
     func selectFolderFilter(_ filter: FolderFilter) async {
+        searchTask?.cancel()
+        refreshGeneration += 1
         folderFilter = filter
         await refreshNotes()
     }
 
     func selectTagFilter(_ tagId: String?) async {
+        searchTask?.cancel()
+        refreshGeneration += 1
         selectedTagId = tagId
         await refreshNotes()
     }

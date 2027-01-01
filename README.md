@@ -2,7 +2,7 @@
 
 Hello macOS 是 Hello 工作台的独立原生应用，使用 Swift + SwiftUI + AppKit 编写，富文本笔记使用单个 WKWebView + wangEditor 5，数据保存在本机系统 SQLite3。原 Tauri 版本已完全移除，旧源码可从 Git 历史找回，不再迁移旧版数据。
 
-- 版本：V1.0.0
+- 版本：V1.0.1
 - 作者：Ricky
 - 最低系统：macOS 13+
 - 仓库：[rickywuwu/hello-mac](https://github.com/rickywuwu/hello-mac)
@@ -53,6 +53,7 @@ Spike 实测（[spikes/editor-perf](spikes/editor-perf)）：5 万字多段笔�
 - 应用图标显示：应用启动时直接读取包内 `AppIcon.icns`（Coupang 五色浅浮雕圆环定版），避免 macOS 图标缓存导致更新后顶栏、关于卡片或 Dock 仍显示旧图标；工作台顶栏与关于卡片使用去除中性底色的品牌图案。
 - 顶栏与浮窗：导航项与工具按钮增加悬停反馈和分隔层次；世界时间入口不再占满剩余宽度，改为固定宽度胶囊按钮 + 原生浮窗；品牌图案处理改为直接操作 RGBA 像素缓冲，避免逐像素取色导致的启动耗时与日志刷屏。
 - 定版清理：工作日志在空文档、空行与输入文字时光标保持 18pt × 2pt；移除未使用的旧 Carbon 全局快捷键、实验目录与未引用核心符号，菜单栏世界时间与窗口浮窗共用 `WorldClockReading` 计算。
+- 稳定性与数据安全（V1.0.1）：编辑器保存串行化，切页、导出与恢复前等待真实保存完成，保存失败时保留当前编辑内容；笔记搜索增加请求代次，避免旧查询覆盖新结果；备份恢复采用临时校验、原库快照与失败自动回滚，只读校验使用 immutable 模式；图片增加单张 10 MB、单篇 64 MB 限制；菜单栏世界时间合并为单一入口并与主窗口共用面板；点击通知可定位对应待办或日程；日程刷新从全局数据版本拆分为独立的 `scheduleVersion`，笔记编辑保存不再触发日历重算；待办创建增加提交中状态，避免重复提交。
 - 笔记切换一致性：Slate 快照增加正文稳定指纹，恢复备份时同时清理网页内存缓存与磁盘快照；快速连点改为只处理最后一次请求，避免固定等待和中间笔记重复渲染；磁盘快照按最近使用时间控制总量，避免缓存无限增长。
 
 ## 构建与安装
@@ -120,12 +121,12 @@ HELLO_ADHOC=1 ./Scripts/build-dmg.sh
 
 ```text
 build/Hello.app
-build/Hello-1.0.0.dmg
+build/Hello-1.0.1.dmg
 ```
 
 安装：
 
-1. 双击打开 `build/Hello-1.0.0.dmg`。
+1. 双击打开 `build/Hello-1.0.1.dmg`。
 2. 将 `Hello.app` 拖入 `Applications`。
 3. 正式签名并公证的版本可直接双击打开；若使用 `HELLO_ADHOC=1` 内部构建，首次打开需在 Finder 中右键 `Hello.app` → 打开。
 

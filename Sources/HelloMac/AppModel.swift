@@ -62,9 +62,13 @@ final class AppModel: ObservableObject {
     @Published var events: [CalendarEvent] = []
     @Published var quickLinks: [QuickLink] = []
     @Published var categoryLaunchGroups: Set<String> = []
-    @Published var dataVersion: Int = 0
+    /// 只驱动笔记列表和当前编辑器的外部数据刷新，避免待办/日历写入触发整页重载。
+    @Published var notesVersion: Int = 0
+    /// 只驱动日历事项发生范围刷新，避免笔记或日志保存触发日期格重算。
+    @Published var scheduleVersion: Int = 0
     @Published var pendingNoteId: String?
     @Published var pendingTodoId: String?
+    @Published var pendingCalendarDate: String?
 
     @Published var selectedLogDate: String = DateHelper.todayKey()
     @Published var toastMessage: String?
@@ -132,7 +136,8 @@ final class AppModel: ObservableObject {
             let shouldNotify = hasCompletedInitialDataLoad
             hasCompletedInitialDataLoad = true
             if shouldNotify {
-                dataVersion += 1
+                notesVersion += 1
+                scheduleVersion += 1
             }
             onDataChanged?()
             let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
@@ -309,7 +314,7 @@ final class AppModel: ObservableObject {
 
     /// 待办/日程写入后同步递增数据版本，让日历等页面及时刷新日期格标记与当日列表
     private func notifyScheduleChanged() {
-        dataVersion += 1
+        scheduleVersion += 1
         onDataChanged?()
     }
 
@@ -457,13 +462,26 @@ final class AppModel: ObservableObject {
         onOpenMainWindow?()
     }
 
+    func openScheduledItem(itemType: String, itemId: String, occurrenceDate: String) {
+        if itemType == CalendarItemKind.todo.rawValue {
+            pendingTodoId = itemId
+            page = .todos
+        } else {
+            pendingCalendarDate = occurrenceDate
+            page = .calendar
+        }
+        onOpenMainWindow?()
+    }
+
     // MARK: - 备份导出
 
     func exportFullBackup() async throws -> URL {
         let started = DispatchTime.now().uptimeNanoseconds
         do {
             if let flush = flushActiveEditor {
-                _ = await flush()
+                guard await flush() else {
+                    throw HelloError("当前笔记尚未保存，已取消导出")
+                }
             }
             let url = try await BackupService.exportSnapshot(repository: repository, to: URL(fileURLWithPath: backupDirectory, isDirectory: true))
             let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
@@ -479,7 +497,9 @@ final class AppModel: ObservableObject {
         let started = DispatchTime.now().uptimeNanoseconds
         do {
             if let flush = flushActiveEditor {
-                _ = await flush()
+                guard await flush() else {
+                    throw HelloError("当前笔记尚未保存，已取消导出")
+                }
             }
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -500,7 +520,9 @@ final class AppModel: ObservableObject {
         let started = DispatchTime.now().uptimeNanoseconds
         do {
             if let flush = flushActiveEditor {
-                _ = await flush()
+                guard await flush() else {
+                    throw HelloError("当前笔记尚未保存，已取消恢复")
+                }
             }
             let manifest = try await BackupService.restoreBackup(repository: repository, from: folder)
             await NoteSnapshotStore.shared.removeAll()

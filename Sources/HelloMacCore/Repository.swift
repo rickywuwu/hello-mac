@@ -29,7 +29,7 @@ public final class Repository: @unchecked Sendable {
     // MARK: - 设置
 
     public func allSettings() async throws -> [String: String] {
-        try await database.async { db in
+        return try await database.async { db in
             var result: [String: String] = [:]
             for row in try db.query("SELECT key, value FROM settings;", map: { ($0.text(0), $0.text(1)) }) {
                 result[row.0] = row.1
@@ -347,7 +347,19 @@ public final class Repository: @unchecked Sendable {
     }
 
     public func saveNoteAsset(noteId: String, data: Data, mime: String, name: String) async throws -> String {
-        try await database.async { db in
+        let maxAssetBytes = 10 * 1024 * 1024
+        let maxNoteAssetBytes = 64 * 1024 * 1024
+        guard data.count <= maxAssetBytes else {
+            throw HelloError("单张图片不能超过 10 MB")
+        }
+        return try await database.async { db in
+            let currentBytes = try db.query(
+                "SELECT COALESCE(SUM(byte_size), 0) FROM note_assets WHERE note_id = ?;",
+                [.text(noteId)]
+            ) { $0.int(0) }.first ?? 0
+            guard currentBytes + data.count <= maxNoteAssetBytes else {
+                throw HelloError("单篇笔记图片总大小不能超过 64 MB")
+            }
             let id = UUID().uuidString.lowercased()
             try db.execute("INSERT INTO note_assets(id, note_id, name, mime, byte_size, blob, created_at) VALUES (?, ?, ?, ?, ?, ?, ?);", [
                 .text(id), .text(noteId), .text(name), .text(mime), .int(data.count), .blob(data), .text(DateHelper.nowISO())

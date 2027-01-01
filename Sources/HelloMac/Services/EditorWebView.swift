@@ -58,6 +58,17 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var pendingSnapshotCacheReset = false
     private var pendingTheme = "light"
     private var isFlushing = false
+    private var flushWaiters: [CheckedContinuation<Bool, Never>] = []
+    private struct SaveRequest {
+        let noteId: String
+        let sessionId: String
+        let seq: Int
+        let html: String
+        let continuation: CheckedContinuation<EditorSaveResult, Never>
+    }
+    private var saveQueue: [SaveRequest] = []
+    private var saveWorkerActive = false
+    private var lastSavedSeq = 0
     private var autoSaveInterval = 10
     private var loadStartedAt: UInt64 = 0
     private var currentHTML = ""
@@ -123,6 +134,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         currentNoteId = note.summary.id
         currentSessionId = UUID().uuidString
         revision = note.summary.revision
+        lastSavedSeq = 0
         pendingTheme = theme
         loadStartedAt = DispatchTime.now().uptimeNanoseconds
         let fingerprint = NoteSnapshotStore.fingerprint(note.html)
@@ -226,9 +238,23 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func flush() async -> Bool {
-        guard ready, let noteId = currentNoteId, !isFlushing else { return true }
+        guard ready, currentNoteId != nil else { return true }
+        if isFlushing {
+            return await withCheckedContinuation { continuation in
+                flushWaiters.append(continuation)
+            }
+        }
         isFlushing = true
-        defer { isFlushing = false }
+        let result = await performFlush()
+        isFlushing = false
+        let waiters = flushWaiters
+        flushWaiters.removeAll()
+        waiters.forEach { $0.resume(returning: result) }
+        return result
+    }
+
+    private func performFlush() async -> Bool {
+        guard let noteId = currentNoteId else { return true }
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<Any?, Never>) in
             webView.callAsyncJavaScript("return window.HelloEditor ? window.HelloEditor.flush() : null;", arguments: [:], in: nil, in: .page) { result in
                 switch result {
@@ -237,26 +263,77 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                 }
             }
         }
-        guard let snapshot = result as? [String: Any] else { return true }
+        guard let snapshot = result as? [String: Any] else {
+            onBridgeError?("编辑器未返回可保存内容，请稍后重试")
+            return false
+        }
         let html = snapshot["html"] as? String ?? ""
         let seq = (snapshot["seq"] as? NSNumber)?.intValue ?? 0
         let snapshotNoteId = snapshot["noteId"] as? String ?? noteId
         let snapshotSession = snapshot["sessionId"] as? String ?? currentSessionId
-        guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId else { return true }
+        guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId else { return false }
         let outcome = await saveSnapshot(noteId: snapshotNoteId, sessionId: snapshotSession, seq: seq, html: html)
         return outcome.ok
     }
 
     private func saveSnapshot(noteId: String, sessionId: String, seq: Int, html: String) async -> EditorSaveResult {
+        await withCheckedContinuation { continuation in
+            saveQueue.append(SaveRequest(
+                noteId: noteId,
+                sessionId: sessionId,
+                seq: seq,
+                html: html,
+                continuation: continuation
+            ))
+            processSaveQueue()
+        }
+    }
+
+    private func processSaveQueue() {
+        guard !saveWorkerActive, !saveQueue.isEmpty else { return }
+        let request = saveQueue.removeFirst()
+        saveWorkerActive = true
+        Task { @MainActor [weak self] in
+            guard let self else {
+                request.continuation.resume(returning: EditorSaveResult(ok: false, revision: nil, error: "编辑器已关闭", isConflict: false))
+                return
+            }
+            let result = await self.performSaveSnapshot(
+                noteId: request.noteId,
+                sessionId: request.sessionId,
+                seq: request.seq,
+                html: request.html
+            )
+            request.continuation.resume(returning: result)
+            self.saveWorkerActive = false
+            self.processSaveQueue()
+        }
+    }
+
+    private func performSaveSnapshot(noteId: String, sessionId: String, seq: Int, html: String) async -> EditorSaveResult {
         guard noteId == currentNoteId, sessionId == currentSessionId else {
             return EditorSaveResult(ok: true, revision: revision, error: nil, isConflict: false)
+        }
+        if seq <= lastSavedSeq {
+            let result = EditorSaveResult(ok: true, revision: revision, error: nil, isConflict: false)
+            sendAck(
+                noteId: noteId,
+                sessionId: sessionId,
+                seq: seq,
+                result: result,
+                fingerprint: NoteSnapshotStore.fingerprint(html)
+            )
+            return result
         }
         guard let saveHandler else {
             return EditorSaveResult(ok: false, revision: nil, error: "保存服务未就绪", isConflict: false)
         }
         let result = await saveHandler(noteId, html, revision, seq, sessionId)
-        if result.ok, let newRevision = result.revision {
-            revision = newRevision
+        if result.ok {
+            lastSavedSeq = max(lastSavedSeq, seq)
+            if let newRevision = result.revision, noteId == currentNoteId, sessionId == currentSessionId {
+                revision = newRevision
+            }
         }
         sendAck(
             noteId: noteId,

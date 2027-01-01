@@ -111,7 +111,7 @@ public enum BackupService {
         } else {
             manifest = BackupManifest(logs: 0, notes: 0, todos: 0, events: 0, quickLinks: 0, assets: 0)
         }
-        let connection = try SQLiteConnection(url: snapshotURL)
+        let connection = try SQLiteConnection(url: snapshotURL, readOnly: true)
         guard try connection.integrityCheck() else {
             throw BackupServiceError.invalidBackup("备份文件已损坏")
         }

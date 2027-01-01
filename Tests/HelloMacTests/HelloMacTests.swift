@@ -210,6 +210,17 @@ final class HelloMacTests: XCTestCase {
         let asset = try await repo.asset(id: assetID)
         XCTAssertEqual(asset?.mime, "image/png")
         XCTAssertEqual(asset?.data.count, 4)
+        do {
+            _ = try await repo.saveNoteAsset(
+                noteId: note.summary.id,
+                data: Data(repeating: 0, count: 10 * 1024 * 1024 + 1),
+                mime: "image/png",
+                name: "too-large.png"
+            )
+            XCTFail("应拒绝超过单张图片大小上限的资源")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("10 MB"))
+        }
         try await repo.pruneUnreferencedAssets(noteId: note.summary.id, keepIDs: [])
         let removed = try await repo.asset(id: assetID)
         XCTAssertNil(removed)

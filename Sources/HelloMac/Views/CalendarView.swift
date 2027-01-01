@@ -31,7 +31,7 @@ struct CalendarView: View {
     @State private var selectedDate = DateHelper.todayKey()
     @State private var year = Calendar.current.component(.year, from: Date())
     @State private var month = Calendar.current.component(.month, from: Date())
-    @State private var occurrences: [ItemOccurrence] = []
+    @State private var occurrenceMap: [String: [ItemOccurrence]] = [:]
     @State private var sheetTarget: CalendarSheetTarget?
     @State private var deleteTarget: CalendarDeleteTarget?
     @State private var errorMessage: String?
@@ -56,11 +56,11 @@ struct CalendarView: View {
     private struct ReloadKey: Hashable {
         let year: Int
         let month: Int
-        let dataVersion: Int
+        let scheduleVersion: Int
     }
 
     private var reloadKey: ReloadKey {
-        ReloadKey(year: year, month: month, dataVersion: model.dataVersion)
+        ReloadKey(year: year, month: month, scheduleVersion: model.scheduleVersion)
     }
 
     var body: some View {
@@ -68,21 +68,21 @@ struct CalendarView: View {
     }
 
     private var baseLayout: some View {
-        let map = occurrenceMap
         return GeometryReader { geo in
             HStack(spacing: 0) {
-                calendarPane(map: map)
+                calendarPane(map: occurrenceMap)
                     .frame(width: min(max(geo.size.width * 0.56, 560), 820))
-                dayPane(map: map)
+                dayPane(map: occurrenceMap)
             }
         }
     }
 
-    /// 一次性把范围内的事项按天展开，避免每个日期格重复过滤
-    private var occurrenceMap: [String: [ItemOccurrence]] {
+    /// 一次性把范围内的事项按天展开，避免每个日期格重复过滤。
+    /// 结果只在月份或事项数据真正变化时重建，不随日历页面的普通重绘重复计算。
+    private func makeOccurrenceMap(_ items: [ItemOccurrence]) -> [String: [ItemOccurrence]] {
         var map: [String: [ItemOccurrence]] = [:]
         let days = cells.map(\.key)
-        for occurrence in occurrences {
+        for occurrence in items {
             for day in days where RecurrenceEngine.occurrence(occurrence, covers: day) {
                 map[day, default: []].append(occurrence)
             }
@@ -93,12 +93,14 @@ struct CalendarView: View {
     private var lifecycleView: some View {
         baseLayout
             .onAppear {
+                applyPendingCalendarDate()
                 if let target = ProcessInfo.processInfo.environment["HELLO_OPEN_CALENDAR_EDITOR"] {
                     if target == "newTodo" { sheetTarget = .newTodo(selectedDate) }
                     if target == "newEvent" { sheetTarget = .newEvent(selectedDate) }
                 }
             }
             .task(id: reloadKey) { await reload() }
+            .onChange(of: reloadKey) { _ in occurrenceMap = [:] }
             .onChange(of: selectedDate) { newValue in
                 let comps = newValue.split(separator: "-")
                 if comps.count == 3, let y = Int(comps[0]), let m = Int(comps[1]) {
@@ -108,6 +110,20 @@ struct CalendarView: View {
                     }
                 }
             }
+            .onChange(of: model.pendingCalendarDate) { _ in
+                applyPendingCalendarDate()
+            }
+    }
+
+    private func applyPendingCalendarDate() {
+        guard let pending = model.pendingCalendarDate else { return }
+        model.pendingCalendarDate = nil
+        selectedDate = pending
+        let components = pending.split(separator: "-")
+        if components.count == 3 {
+            year = Int(components[0]) ?? year
+            month = Int(components[1]) ?? month
+        }
     }
 
     private var sheetView: some View {
@@ -494,10 +510,10 @@ struct CalendarView: View {
         do {
             let loaded = try await model.repository.calendarOccurrences(from: range.lowerBound, to: range.upperBound)
             guard !Task.isCancelled else { return }
-            occurrences = loaded
+            occurrenceMap = makeOccurrenceMap(loaded)
         } catch {
             guard !Task.isCancelled else { return }
-            occurrences = []
+            occurrenceMap = [:]
             errorMessage = error.localizedDescription
         }
     }

@@ -62,7 +62,7 @@ struct NotesView: View {
                 guard let id, vm.notes.contains(where: { $0.id == id }) else { return }
                 highlightedNoteId = id
             }
-            .onChange(of: model.dataVersion) { _ in Task { await vm.reloadAfterDataChange() } }
+            .onChange(of: model.notesVersion) { _ in Task { await vm.reloadAfterDataChange() } }
             .onChange(of: model.themeMode) { _ in vm.applyTheme() }
             .onChange(of: model.autoSaveInterval) { _ in vm.applyAutoSaveInterval() }
             .onChange(of: model.pendingNoteId) { pending in

@@ -28,15 +28,8 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
     func start() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.getNotificationSettings { settings in
-            switch settings.authorizationStatus {
-            case .notDetermined:
-                center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in
-                    Task { @MainActor [weak self] in self?.reschedule() }
-                }
-            default:
-                Task { @MainActor [weak self] in self?.reschedule() }
-            }
+        center.getNotificationSettings { _ in
+            Task { @MainActor [weak self] in self?.reschedule() }
         }
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.reschedule() }
@@ -244,11 +237,37 @@ final class ReminderScheduler: NSObject, UNUserNotificationCenterDelegate {
         content.subtitle = occurrence.isTodo ? "待办提醒 · \(timeText)" : "日程提醒 · \(timeText)"
         let note = occurrence.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         content.body = note.isEmpty ? "点击返回 Hello 查看详情" : note
+        content.userInfo = [
+            "helloItemType": occurrence.kind.rawValue,
+            "helloItemId": occurrence.itemId,
+            "helloOccurrenceDate": occurrence.occurrenceDate,
+        ]
         content.sound = .default
         return content
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let info = response.notification.request.content.userInfo
+        let itemType = info["helloItemType"] as? String
+        let itemId = info["helloItemId"] as? String
+        let occurrenceDate = info["helloOccurrenceDate"] as? String
+        Task { @MainActor [weak self] in
+            if let itemType, let itemId, let occurrenceDate {
+                self?.appModel?.openScheduledItem(
+                    itemType: itemType,
+                    itemId: itemId,
+                    occurrenceDate: occurrenceDate
+                )
+            }
+            completionHandler()
+        }
     }
 }

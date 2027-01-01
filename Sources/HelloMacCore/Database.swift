@@ -44,18 +44,24 @@ private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self
 public final class SQLiteConnection {
     private var db: OpaquePointer?
 
-    public init(url: URL) throws {
+    public init(url: URL, readOnly: Bool = false) throws {
         var handle: OpaquePointer?
-        let result = sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
+        let flags = readOnly
+            ? SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_URI
+            : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let databasePath = readOnly ? "\(url.absoluteString)?immutable=1" : url.path
+        let result = sqlite3_open_v2(databasePath, &handle, flags, nil)
         guard result == SQLITE_OK, let handle else {
             if let handle { sqlite3_close(handle) }
             throw HelloError("无法打开本地数据，请稍后重试。")
         }
         db = handle
         sqlite3_busy_timeout(handle, 5000)
-        try execute("PRAGMA journal_mode = WAL;")
-        try execute("PRAGMA synchronous = FULL;")
         try execute("PRAGMA foreign_keys = ON;")
+        if !readOnly {
+            try execute("PRAGMA journal_mode = WAL;")
+            try execute("PRAGMA synchronous = FULL;")
+        }
     }
 
     deinit {
@@ -84,7 +90,7 @@ public final class SQLiteConnection {
         guard let db else { throw HelloError("数据暂不可用") }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw HelloError("数据处理失败")
+            throw HelloError("数据处理失败：\(errorMessage())")
         }
         defer { sqlite3_finalize(statement) }
         try bind(args, to: statement)
@@ -99,7 +105,7 @@ public final class SQLiteConnection {
         guard let db else { throw HelloError("数据暂不可用") }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw HelloError("数据处理失败")
+            throw HelloError("数据读取失败：\(errorMessage())")
         }
         defer { sqlite3_finalize(statement) }
         try bind(args, to: statement)
@@ -235,16 +241,42 @@ public final class Database {
     public func replaceDatabase(with source: URL) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             queue.async {
+                let fileManager = FileManager.default
+                let restoreID = UUID().uuidString.lowercased()
+                let backupURL = self.url.deletingLastPathComponent().appendingPathComponent("Hello.pre-restore-\(restoreID).sqlite3")
+                let stagingURL = self.url.deletingLastPathComponent().appendingPathComponent("Hello.restore-\(restoreID).sqlite3")
                 do {
                     if let connection = self.connection {
                         _ = try? connection.integrityCheck()
                         try? connection.execute("PRAGMA wal_checkpoint(TRUNCATE);")
                         self.connection = nil
                     }
-                    let fileManager = FileManager.default
-                    let backupURL = self.url.deletingLastPathComponent().appendingPathComponent("Hello.pre-restore-\(Int(Date().timeIntervalSince1970)).sqlite3")
                     if fileManager.fileExists(atPath: self.url.path) {
-                        try? fileManager.copyItem(at: self.url, to: backupURL)
+                        try fileManager.copyItem(at: self.url, to: backupURL)
+                    }
+                    if fileManager.fileExists(atPath: stagingURL.path) {
+                        try fileManager.removeItem(at: stagingURL)
+                    }
+                    try fileManager.copyItem(at: source, to: stagingURL)
+
+                    do {
+                        let validatedConnection = try SQLiteConnection(url: stagingURL)
+                        guard try validatedConnection.integrityCheck() else {
+                            throw HelloError("恢复失败，备份文件不完整")
+                        }
+                        guard try validatedConnection.userVersion() <= Database.currentVersion else {
+                            throw HelloError("备份来自更高版本，无法恢复")
+                        }
+                        try validatedConnection.migrate()
+                        _ = try? validatedConnection.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    } catch {
+                        throw HelloError("恢复阶段校验失败：\(error.localizedDescription)")
+                    }
+                    for suffix in ["-wal", "-shm"] {
+                        let path = stagingURL.path + suffix
+                        if fileManager.fileExists(atPath: path) {
+                            try fileManager.removeItem(atPath: path)
+                        }
                     }
                     for suffix in ["", "-wal", "-shm"] {
                         let path = self.url.path + suffix
@@ -252,19 +284,36 @@ public final class Database {
                             try fileManager.removeItem(atPath: path)
                         }
                     }
-                    try fileManager.copyItem(at: source, to: self.url)
-                    let newConnection = try SQLiteConnection(url: self.url)
-                    guard try newConnection.integrityCheck() else {
-                        throw HelloError("恢复失败，备份文件不完整")
+                    try fileManager.moveItem(at: stagingURL, to: self.url)
+                    let replacement = try SQLiteConnection(url: self.url)
+                    do {
+                        guard try replacement.integrityCheck() else {
+                            throw HelloError("恢复失败，替换后的数据库校验未通过")
+                        }
+                    } catch {
+                        throw HelloError("恢复后校验失败：\(error.localizedDescription)")
                     }
-                    guard try newConnection.userVersion() <= Database.currentVersion else {
-                        throw HelloError("备份来自更高版本，无法恢复")
-                    }
-                    try newConnection.migrate()
-                    self.connection = newConnection
+                    self.connection = replacement
                     continuation.resume()
                 } catch {
-                    // 尝试重新打开原数据库
+                    if fileManager.fileExists(atPath: stagingURL.path) {
+                        try? fileManager.removeItem(at: stagingURL)
+                    }
+                    for suffix in ["-wal", "-shm"] {
+                        let path = stagingURL.path + suffix
+                        if fileManager.fileExists(atPath: path) {
+                            try? fileManager.removeItem(atPath: path)
+                        }
+                    }
+                    if fileManager.fileExists(atPath: backupURL.path) {
+                        for suffix in ["", "-wal", "-shm"] {
+                            let path = self.url.path + suffix
+                            if fileManager.fileExists(atPath: path) {
+                                try? fileManager.removeItem(atPath: path)
+                            }
+                        }
+                        try? fileManager.copyItem(at: backupURL, to: self.url)
+                    }
                     self.connection = try? SQLiteConnection(url: self.url)
                     continuation.resume(throwing: error)
                 }

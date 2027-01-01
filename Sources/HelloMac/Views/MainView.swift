@@ -120,7 +120,7 @@ private struct HelloWorldClockControl: View {
     @State private var isHovering = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.everyMinute) { context in
             let readings = WorldClockReading.readings(at: context.date)
             Button {
                 isPresented.toggle()
@@ -135,7 +135,7 @@ private struct HelloWorldClockControl: View {
             .accessibilityValue(accessibilityValue(readings: readings))
         }
         .popover(isPresented: $isPresented, arrowEdge: .top) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.everyMinute) { context in
                 HelloWorldClockPanel(readings: WorldClockReading.readings(at: context.date))
             }
         }
@@ -200,7 +200,7 @@ private struct HelloWorldClockControl: View {
 }
 
 /// 世界时间浮窗：三地各占一行，以北京为基准，明确标出时差与跨日。
-private struct HelloWorldClockPanel: View {
+struct HelloWorldClockPanel: View {
     let readings: [WorldClockReading]
 
     private var reference: WorldClockReading? {
@@ -243,7 +243,7 @@ private struct HelloWorldClockPanel: View {
     }
 }
 
-private struct HelloWorldClockRow: View {
+struct HelloWorldClockRow: View {
     let reading: WorldClockReading
     let reference: WorldClockReading?
 
@@ -391,6 +391,7 @@ private struct HelloTopBarIconButton: View {
 
 struct MainView: View {
     @EnvironmentObject var model: AppModel
+    @State private var pageSwitchInProgress = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -443,6 +444,7 @@ struct MainView: View {
                     HelloTopBarNavItem(page: page, isSelected: model.page == page) {
                         switchPage(to: page)
                     }
+                    .disabled(pageSwitchInProgress)
                 }
             }
 
@@ -492,15 +494,21 @@ struct MainView: View {
 
     private func switchPage(to page: AppPage) {
         guard page != model.page else { return }
-        // 先切换页面，再在后台完成旧页面保存，避免大笔记保存时切换卡顿
         let flush = model.flushActiveEditor
-        model.page = page
-        guard let flush else { return }
-        Task {
+        guard let flush else {
+            model.page = page
+            return
+        }
+        guard !pageSwitchInProgress else { return }
+        pageSwitchInProgress = true
+        Task { @MainActor in
             let ok = await flush()
             if !ok {
                 model.showToast("内容尚未成功保存，请返回检查草稿")
+            } else {
+                model.page = page
             }
+            pageSwitchInProgress = false
         }
     }
 }

@@ -9,10 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var settingsWindow: NSWindow?
     private var quickLinkPanel: QuickLinkPanelController?
     private var reminderScheduler: ReminderScheduler?
-    private var statusItem: NSStatusItem?
     private var worldClockStatusItem: NSStatusItem?
     private var worldClockTimer: Timer?
-    private var worldClockMenuItems: [NSMenuItem] = []
+    private var worldClockPanelMenuItem: NSMenuItem?
     private var doubleModifierLocalMonitor: Any?
     private var doubleModifierGlobalMonitor: Any?
     private var keyResetMonitor: Any?
@@ -45,7 +44,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self?.configureQuickLinkShortcut(shortcut) ?? false
             }
             buildMenu()
-            buildStatusItem()
             buildWorldClockStatusItem()
             showMainWindow()
             installDoubleModifierMonitor()
@@ -273,29 +271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.mainMenu = mainMenu
     }
 
-    private func buildStatusItem() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = item.button {
-            if let image = NSImage(systemSymbolName: "note.text", accessibilityDescription: "Hello") {
-                image.isTemplate = true
-                button.image = image
-            } else {
-                button.title = "Hello"
-            }
-        }
-        let menu = NSMenu()
-        let show = menu.addItem(withTitle: "显示 Hello", action: #selector(showMainWindowAction), keyEquivalent: "")
-        show.target = self
-        let ql = menu.addItem(withTitle: "快捷链接", action: #selector(openQuickLinksAction), keyEquivalent: "")
-        ql.target = self
-        menu.addItem(.separator())
-        let quit = menu.addItem(withTitle: "退出 Hello", action: #selector(quitAction), keyEquivalent: "")
-        quit.target = self
-        item.menu = menu
-        statusItem = item
-    }
-
-    /// 在菜单栏直接展示三地的小时和分钟；点击后用原生菜单查看地点与日期，避免再占用一个窗口。
+    /// 在菜单栏直接展示三地的小时和分钟，菜单内容与主窗口共用 SwiftUI 世界时间面板。
     private func buildWorldClockStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         guard let button = item.button else { return }
@@ -310,20 +286,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let menu = NSMenu(title: "世界时间")
         menu.autoenablesItems = false
-        let title = NSMenuItem(title: "世界时间", action: nil, keyEquivalent: "")
-        title.isEnabled = false
-        menu.addItem(title)
-        for _ in WorldClockReading.readings(at: Date()) {
-            let row = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-            row.isEnabled = false
-            worldClockMenuItems.append(row)
-            menu.addItem(row)
-        }
+        let panel = NSMenuItem()
+        panel.view = makeWorldClockMenuView(readings: WorldClockReading.readings(at: Date()))
+        worldClockPanelMenuItem = panel
+        menu.addItem(panel)
         menu.addItem(.separator())
         let show = menu.addItem(withTitle: "显示 Hello", action: #selector(showMainWindowAction), keyEquivalent: "")
         show.target = self
         let quickLinks = menu.addItem(withTitle: "快捷链接", action: #selector(openQuickLinksAction), keyEquivalent: "")
         quickLinks.target = self
+        let settings = menu.addItem(withTitle: "设置…", action: #selector(openSettingsAction), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(.separator())
+        let quit = menu.addItem(withTitle: "退出 Hello", action: #selector(quitAction), keyEquivalent: "")
+        quit.target = self
         item.menu = menu
         worldClockStatusItem = item
         updateWorldClock()
@@ -337,16 +313,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func makeWorldClockMenuView(readings: [WorldClockReading]) -> NSView {
+        let hosting = NSHostingView(rootView: HelloWorldClockPanel(readings: readings))
+        hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
+        return hosting
+    }
+
     private func updateWorldClock() {
         let readings = WorldClockReading.readings(at: Date())
-        let times = readings.map(\.time)
-        worldClockStatusItem?.button?.title = times.joined(separator: "  ")
+        let labels = ["中", "韩", "美西"]
+        let compactTitle = zip(labels, readings).map { label, reading in
+            "\(label) \(reading.time)"
+        }.joined(separator: "  ")
+        worldClockStatusItem?.button?.title = compactTitle
         worldClockStatusItem?.button?.setAccessibilityValue(
             readings.map { "\($0.city) \($0.time)" }.joined(separator: "，")
         )
-        for (index, reading) in readings.enumerated() where index < worldClockMenuItems.count {
-            worldClockMenuItems[index].title = "\(reading.region) · \(reading.city)    \(reading.time)  \(reading.date)"
-        }
+        worldClockPanelMenuItem?.view = makeWorldClockMenuView(readings: readings)
     }
 
     private func configureQuickLinkShortcut(_ shortcut: String) -> Bool {
