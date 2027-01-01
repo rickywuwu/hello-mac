@@ -35,6 +35,7 @@ struct CalendarView: View {
     @State private var sheetTarget: CalendarSheetTarget?
     @State private var deleteTarget: CalendarDeleteTarget?
     @State private var errorMessage: String?
+    @State private var isReloading = false
 
     private var cells: [(key: String, day: Int, inMonth: Bool)] {
         DateHelper.monthCells(year: year, month: month)
@@ -71,7 +72,7 @@ struct CalendarView: View {
         return GeometryReader { geo in
             HStack(spacing: 0) {
                 calendarPane(map: occurrenceMap)
-                    .frame(width: min(max(geo.size.width * 0.56, 560), 820))
+                    .frame(width: min(max(geo.size.width * 0.46, 480), 680))
                 dayPane(map: occurrenceMap)
             }
         }
@@ -161,23 +162,23 @@ struct CalendarView: View {
                 Button { shiftMonth(-1) } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                        .frame(width: 32, height: 32)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloSecondary)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(String(format: "%04d", year))年\(month)月")
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(helloText)
                 }
 
                 Button { shiftMonth(1) } label: {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                        .frame(width: 32, height: 32)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain).helloPointer()
                 .foregroundStyle(helloSecondary)
@@ -192,46 +193,59 @@ struct CalendarView: View {
                     month = Int(comps[1]) ?? month
                 } label: {
                     Label("今天", systemImage: "calendar")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                 }
                 .buttonStyle(.bordered).helloPointer()
-                .controlSize(.regular)
+                .controlSize(.small)
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 22)
-            .padding(.bottom, 16)
+            .padding(.horizontal, 24)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
 
             HStack(spacing: 8) {
                 ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { label in
-                    Text("周\(label)")
-                        .font(.system(size: 12.5, weight: .semibold))
+                    Text(label)
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(helloSecondary)
                         .frame(maxWidth: .infinity)
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 8)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 6)
 
             GeometryReader { geo in
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 7)
-                LazyVGrid(columns: columns, spacing: 8) {
-                    ForEach(cells, id: \.key) { cell in
-                        dayCell(cell, dayOccurrences: map[cell.key] ?? [])
-                            .frame(height: max(88, (geo.size.height - 48) / 6))
+                let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+                let cellHeight = min(max((geo.size.height - 32) / 6, 64), 76)
+                ZStack {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(cells, id: \.key) { cell in
+                            dayCell(cell, dayOccurrences: map[cell.key] ?? [])
+                                .frame(height: cellHeight)
+                        }
+                    }
+                    if isReloading {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(helloSurface.opacity(0.84))
+                            .overlay {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(helloAccent)
+                                    .accessibilityLabel("正在加载日历")
+                            }
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 8)
 
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 legendItem(color: Color.gray.opacity(0.75), title: "日志")
                 legendItem(color: helloAccent, title: "待办")
                 legendItem(color: eventColor, title: "日程")
                 Spacer()
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 8)
             .overlay(alignment: .top) { Rectangle().fill(helloBorder).frame(height: 1) }
         }
         .background(helloSurface)
@@ -267,12 +281,17 @@ struct CalendarView: View {
                     ZStack {
                         if isToday {
                             Circle()
+                                .stroke(helloAccent, lineWidth: isSelected ? 0 : 1.5)
+                                .frame(width: 26, height: 26)
+                        }
+                        if isSelected {
+                            Circle()
                                 .fill(helloAccent)
                                 .frame(width: 26, height: 26)
                         }
                         Text("\(cell.day)")
                             .font(.system(size: 15, weight: isToday || isSelected ? .bold : .medium))
-                            .foregroundStyle(isToday ? Color.white : (cell.inMonth ? (isSelected ? helloAccent : helloText) : helloSecondary.opacity(0.55)))
+                            .foregroundStyle(isSelected ? Color.white : (cell.inMonth ? helloText : helloSecondary.opacity(0.55)))
                     }
                     .frame(height: 26)
                     Spacer()
@@ -295,23 +314,23 @@ struct CalendarView: View {
                     }
                 }
             }
-            .padding(9)
+            .padding(7)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(
                 RoundedRectangle(cornerRadius: 11)
-                    .fill(isSelected ? helloAccentSoft : (isToday ? helloAccentSoft.opacity(0.55) : helloCanvas))
+                    .fill(isSelected ? helloAccentSoft : (isToday ? helloAccentSoft.opacity(0.3) : Color.clear))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 11)
                     .stroke(
-                        isSelected ? helloAccent.opacity(0.65) : helloBorder.opacity(0.65),
-                        lineWidth: isSelected ? 1.5 : 1
+                        isSelected ? helloAccent.opacity(0.55) : (isToday ? helloAccent.opacity(0.22) : Color.clear),
+                        lineWidth: isSelected ? 1.25 : 1
                     )
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).helloPointer()
-        .accessibilityLabel("\(cell.key)，\(hasLog ? "有日志" : "") \(hasTodo ? "有待办" : "") \(hasEvent ? "有日程" : "")")
+        .accessibilityLabel("\(cell.key)，\(isSelected ? "已选中" : (isToday ? "今天" : "")) \(hasLog ? "有日志" : "") \(hasTodo ? "有待办" : "") \(hasEvent ? "有日程" : "")")
     }
 
     /// 日期格内的数量徽标：彩色圆点区分待办/日程，只显示数字
@@ -323,9 +342,9 @@ struct CalendarView: View {
                 .foregroundStyle(helloText.opacity(0.9))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 3)
-        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2.5)
+        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 
     private func dayPane(map: [String: [ItemOccurrence]]) -> some View {
@@ -334,7 +353,7 @@ struct CalendarView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DateHelper.displayDate(selectedDate))
-                        .font(.system(size: 25, weight: .bold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(helloText)
                     Text("\(selectedOccurrences.count) 项")
                         .font(.system(size: 13))
@@ -348,7 +367,7 @@ struct CalendarView: View {
                         .font(.system(size: 13, weight: .medium))
                 }
                 .buttonStyle(.bordered).helloPointer()
-                .controlSize(.regular)
+                .controlSize(.small)
                 Button {
                     sheetTarget = .newTodo(selectedDate)
                 } label: {
@@ -357,10 +376,10 @@ struct CalendarView: View {
                 }
                 .buttonStyle(.borderedProminent).helloPointer()
                 .tint(helloAccent)
-                .controlSize(.regular)
+                .controlSize(.small)
             }
             .padding(.horizontal, 28)
-            .padding(.vertical, 20)
+            .padding(.vertical, 16)
 
             Divider()
 
@@ -408,7 +427,7 @@ struct CalendarView: View {
                         }
                     }
                 }
-                .padding(24)
+                .padding(20)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -429,10 +448,13 @@ struct CalendarView: View {
                     Image(systemName: occurrence.completed ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(occurrence.completed ? Color.green : Color.secondary)
                         .font(.system(size: 17))
+                        .frame(width: 30, height: 30)
                 }
                 .buttonStyle(.plain).helloPointer()
             } else {
-                Image(systemName: "calendar").foregroundStyle(Color.blue).frame(width: 18)
+                Image(systemName: "calendar")
+                    .foregroundStyle(Color.blue)
+                    .frame(width: 30, height: 30)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(occurrence.title)
@@ -483,7 +505,7 @@ struct CalendarView: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(helloSecondary)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
@@ -492,9 +514,9 @@ struct CalendarView: View {
             .helloPointer()
             .help("更多操作")
         }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 11).fill(helloCanvas))
-        .overlay(RoundedRectangle(cornerRadius: 11).stroke(helloBorder, lineWidth: 1))
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(helloCanvas))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(helloBorder, lineWidth: 1))
     }
 
     private func shiftMonth(_ delta: Int) {
@@ -504,6 +526,8 @@ struct CalendarView: View {
     }
 
     private func reload() async {
+        isReloading = true
+        defer { isReloading = false }
         // 合并同一次交互里年份/月份连续变更导致的多次触发
         try? await Task.sleep(nanoseconds: 80_000_000)
         guard !Task.isCancelled else { return }
