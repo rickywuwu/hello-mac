@@ -1,5 +1,18 @@
 # Hello macOS Changelog
 
+## 1.0.16（Build 55） — 2027-01-01 18:38:54 +08:00
+
+### 工程规则
+
+- changelog 记录规则升级：每条记录必须包含精确到秒的完整时间戳，统一使用 `YYYY-MM-DD HH:mm:ss ±HH:mm` 格式。
+- 工作区规则与仓库规则同步更新，后续版本记录不再只写日期。
+
+### 验证
+
+- `swift test --skip-build`：17/17 通过。
+- `swift build -c release`：通过。
+- `git diff --check`：通过。
+
 ## 1.0.15（Build 54） — 2027-01-01
 
 ### 性能复测

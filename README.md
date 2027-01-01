@@ -2,7 +2,7 @@
 
 Hello macOS 是 Hello 工作台的独立原生应用，使用 Swift + SwiftUI + AppKit 编写，富文本笔记使用单个 WKWebView + wangEditor 5，数据保存在本机系统 SQLite3。原 Tauri 版本已完全移除，旧源码可从 Git 历史找回，不再迁移旧版数据。
 
-- 版本：V1.0.15（Build 54）
+- 版本：V1.0.16（Build 55）
 - 作者：Ricky
 - 最低系统：macOS 13+
 - 仓库：[rickywuwu/hello-mac](https://github.com/rickywuwu/hello-mac)
@@ -132,12 +132,12 @@ HELLO_ADHOC=1 ./Scripts/build-dmg.sh
 
 ```text
 build/Hello.app
-build/Hello-1.0.15.dmg
+build/Hello-1.0.16.dmg
 ```
 
 安装：
 
-1. 双击打开 `build/Hello-1.0.15.dmg`。
+1. 双击打开 `build/Hello-1.0.16.dmg`。
 2. 将 `Hello.app` 拖入 `Applications`。
 3. 正式签名并公证的版本可直接双击打开；若使用 `HELLO_ADHOC=1` 内部构建，首次打开需在 Finder 中右键 `Hello.app` → 打开。
 

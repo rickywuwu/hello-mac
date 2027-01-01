@@ -4,7 +4,7 @@
 
 1. 递增 `Packaging/Info.plist` 中的 `CFBundleShortVersionString` patch 版本和 `CFBundleVersion` Build 号；
 2. 更新 `README.md` 与 `docs/说明文档.md` 的当前版本；
-3. 在 `docs/CHANGELOG.md` 记录本次版本、变更摘要和验证结果；
+3. 在 `docs/CHANGELOG.md` 记录本次完整时间戳、版本、变更摘要和验证结果；时间格式统一为 `YYYY-MM-DD HH:mm:ss ±HH:mm`；
 4. 执行相关测试、Release 构建和静态检查；
 5. 交付说明中明确版本、Build、changelog 文件和验证结果。
 
