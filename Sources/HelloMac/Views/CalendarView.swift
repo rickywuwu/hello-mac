@@ -170,7 +170,7 @@ struct CalendarView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(String(format: "%04d", year))年\(month)月")
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(helloText)
                 }
 
@@ -205,7 +205,7 @@ struct CalendarView: View {
             HStack(spacing: 8) {
                 ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { label in
                     Text(label)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(helloSecondary)
                         .frame(maxWidth: .infinity)
                 }
@@ -282,18 +282,18 @@ struct CalendarView: View {
                         if isToday {
                             Circle()
                                 .stroke(helloAccent, lineWidth: isSelected ? 0 : 1.5)
-                                .frame(width: 26, height: 26)
+                                .frame(width: 24, height: 24)
                         }
                         if isSelected {
                             Circle()
                                 .fill(helloAccent)
-                                .frame(width: 26, height: 26)
+                                .frame(width: 24, height: 24)
                         }
                         Text("\(cell.day)")
-                            .font(.system(size: 15, weight: isToday || isSelected ? .bold : .medium))
+                            .font(.system(size: 14, weight: isToday || isSelected ? .bold : .medium))
                             .foregroundStyle(isSelected ? Color.white : (cell.inMonth ? helloText : helloSecondary.opacity(0.55)))
                     }
-                    .frame(height: 26)
+                    .frame(height: 24)
                     Spacer()
                     if hasLog {
                         Circle()
@@ -335,15 +335,15 @@ struct CalendarView: View {
 
     /// 日期格内的数量徽标：彩色圆点区分待办/日程，只显示数字
     private func dayCountBadge(count: Int, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Circle().fill(color).frame(width: 5, height: 5)
+        HStack(spacing: 2.5) {
+            Circle().fill(color).frame(width: 4.5, height: 4.5)
             Text("\(count)")
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(helloText.opacity(0.9))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2.5)
+        .padding(.horizontal, 3.5)
+        .padding(.vertical, 2)
         .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 
@@ -353,7 +353,7 @@ struct CalendarView: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(DateHelper.displayDate(selectedDate))
-                        .font(.system(size: 22, weight: .bold))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(helloText)
                     Text("\(selectedOccurrences.count) 项")
                         .font(.system(size: 13))
