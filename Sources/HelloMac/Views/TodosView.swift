@@ -76,6 +76,31 @@ struct TodosView: View {
 
     private var activeCount: Int { model.todos.filter { !completed(for: $0) }.count }
 
+    private var todoSummaryText: String {
+        switch filter {
+        case .all:
+            return activeCount == 0 ? "今天可以慢一点" : "还有 \(activeCount) 件，按自己的节奏来"
+        case .active:
+            return filteredTodos.isEmpty ? "今天可以慢一点" : "还有 \(filteredTodos.count) 件，慢慢来"
+        case .completed:
+            return filteredTodos.isEmpty ? "完成一件，也值得记下来" : "已经完成 \(filteredTodos.count) 件"
+        }
+    }
+
+    private var emptyStateTitle: String {
+        switch filter {
+        case .all, .active: return "先写下第一件小事"
+        case .completed: return "还没有完成的待办"
+        }
+    }
+
+    private var emptyStateMessage: String {
+        switch filter {
+        case .all, .active: return "不用一次想完整，写下来就已经是开始。"
+        case .completed: return "完成后，它会安静地出现在这里。"
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             addBar
@@ -87,7 +112,7 @@ struct TodosView: View {
                 .pickerStyle(.segmented).helloPointer()
                 .frame(width: 300)
                 Spacer()
-                Text("共 \(model.todos.count) 项 · 进行中 \(activeCount)")
+                Text(todoSummaryText)
                     .font(.system(size: 13))
                     .foregroundStyle(helloSecondary)
             }
@@ -99,7 +124,7 @@ struct TodosView: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         if filteredTodos.isEmpty {
-                            EmptyStateView(icon: "checklist", title: "没有待办", message: "在上方添加一条待办。")
+                            EmptyStateView(icon: "checklist", title: emptyStateTitle, message: emptyStateMessage)
                                 .frame(minHeight: 360)
                         } else {
                             ForEach(visibleTodos) { todo in
@@ -161,14 +186,14 @@ struct TodosView: View {
 
     private var addBar: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HelloPageHeader(title: "待办", subtitle: "快速记录需要完成的事情") {
+            HelloPageHeader(title: "待办", subtitle: "先记下来，之后慢慢安排") {
                 Button {
                     withAnimation(.easeOut(duration: 0.16)) {
                         showAdvancedOptions.toggle()
                     }
                 } label: {
                     Label(
-                        showAdvancedOptions ? "收起设置" : "更多设置",
+                        showAdvancedOptions ? "收起安排" : "安排一下",
                         systemImage: showAdvancedOptions ? "chevron.up" : "slider.horizontal.3"
                     )
                     .font(.system(size: 12.5, weight: .medium))
@@ -177,21 +202,30 @@ struct TodosView: View {
                 .foregroundStyle(showAdvancedOptions ? helloAccent : helloSecondary)
                 .helloPointer()
             }
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 14))
-                        .foregroundStyle(helloSecondary)
-                    TextField("添加待办，按回车保存", text: $newTitle)
-                        .textFieldStyle(.plain)
+            HStack(alignment: .bottom, spacing: 10) {
+                ZStack(alignment: .topLeading) {
+                    if newTitle.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("写下想完成的事…")
+                                .foregroundStyle(helloSecondary)
+                            Text("可以写几行，先记下来就好")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(helloSecondary.opacity(0.72))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 11)
+                        .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $newTitle)
                         .font(.system(size: 14.5))
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 52, maxHeight: 108)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
                         .disabled(isAddingTodo)
-                        .onSubmit { Task { await addTodo() } }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(helloBorder, lineWidth: 1))
 
                 Button {
                     Task { await addTodo() }
@@ -200,7 +234,7 @@ struct TodosView: View {
                         if isAddingTodo {
                             ProgressView().controlSize(.small)
                         } else {
-                            Label("添加", systemImage: "plus")
+                            Label("记下", systemImage: "arrow.up.circle.fill")
                         }
                     }
                     .font(.system(size: 13.5, weight: .medium))
@@ -210,7 +244,18 @@ struct TodosView: View {
                 .tint(helloAccent)
                 .controlSize(.large)
                 .disabled(isAddingTodo)
+                .keyboardShortcut(.return, modifiers: .command)
             }
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11))
+                Text("不必一次想完整，之后还可以再安排时间和提醒")
+                    .font(.system(size: 11.5))
+                Spacer()
+                Text("⌘↩ 记下")
+                    .font(.system(size: 11.5, design: .monospaced))
+            }
+            .foregroundStyle(helloSecondary.opacity(0.78))
             if showAdvancedOptions {
                 HStack(spacing: 22) {
                 HStack(spacing: 8) {
@@ -359,67 +404,74 @@ struct TodosView: View {
                 Task {
                     do {
                         try await model.toggleTodo(todoId: todo.id, occurrenceDate: occurrenceDate(for: todo), completed: !isCompleted)
+                        model.showToast(isCompleted ? "已放回待办" : "完成一件，做得好")
                     } catch { errorMessage = error.localizedDescription }
                 }
             } label: {
                 Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20))
                     .foregroundStyle(isCompleted ? Color.green : helloSecondary)
-                    .padding(.top, 1)
+                    .frame(width: 32, height: 32)
             }
             .buttonStyle(.plain).helloPointer()
             VStack(alignment: .leading, spacing: 5) {
                 Text(todo.title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 15.5, weight: .medium))
+                    .lineSpacing(3)
                     .strikethrough(isCompleted)
                     .foregroundStyle(isCompleted ? helloSecondary : helloText)
-                HStack(spacing: 8) {
-                    Text(todo.priority.fullLabel)
-                        .font(.system(size: 12))
-                        .foregroundStyle(todo.priority == .high ? .red : (todo.priority == .medium ? helloAccent : .green))
-                    if todo.importance != .normal {
-                        Text(todo.importance.label)
-                            .font(.system(size: 12))
-                            .foregroundStyle(todo.importance == .urgent ? .red : .orange)
+                if todo.priority != .medium || todo.importance != .normal {
+                    HStack(spacing: 6) {
+                        if todo.priority != .medium {
+                            todoMetaChip(todo.priority.fullLabel, color: todo.priority == .high ? .red : .green)
+                        }
+                        if todo.importance != .normal {
+                            todoMetaChip(todo.importance.label, color: todo.importance == .urgent ? .red : .orange)
+                        }
                     }
-                    if let due = todo.dueDate {
-                        Text(DateHelper.displayDateTime(due, minutes: todo.dueMinutes))
-                            .font(.system(size: 12))
-                            .foregroundStyle(due < DateHelper.todayKey() && !isCompleted ? .red : helloSecondary)
-                    }
-                    if todo.repeatRule != .none {
-                        Text(todo.repeatRule.label).font(.system(size: 12)).foregroundStyle(helloSecondary)
-                    }
-                    if let reminder = todo.reminderMinutes {
-                        Label(reminder == 0 ? "准时" : "提前 \(reminder) 分钟", systemImage: "bell")
-                            .font(.system(size: 12)).foregroundStyle(helloSecondary)
+                }
+                if todo.dueDate != nil || todo.repeatRule != .none || todo.reminderMinutes != nil {
+                    HStack(spacing: 8) {
+                        if let due = todo.dueDate {
+                            Label(DateHelper.displayDateTime(due, minutes: todo.dueMinutes), systemImage: "calendar")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(due < DateHelper.todayKey() && !isCompleted ? .red : helloSecondary)
+                        }
+                        if todo.repeatRule != .none {
+                            todoMetaChip(todo.repeatRule.label, color: helloSecondary)
+                        }
+                        if let reminder = todo.reminderMinutes {
+                            Label(reminder == 0 ? "准时提醒" : "提前 \(reminder) 分钟", systemImage: "bell")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(helloSecondary)
+                        }
                     }
                 }
                 if !todo.notes.isEmpty {
-                    Text(todo.notes).font(.system(size: 13)).foregroundStyle(helloSecondary).lineLimit(2)
+                    Text(todo.notes)
+                        .font(.system(size: 13))
+                        .foregroundStyle(helloSecondary)
+                        .lineLimit(3)
+                        .lineSpacing(2)
                 }
             }
             Spacer(minLength: 12)
-            Button {
-                sheetTarget = .editTodo(todo)
+            Menu {
+                Button("编辑待办") { sheetTarget = .editTodo(todo) }
+                Button("删除待办", role: .destructive) { deleteTarget = todo }
             } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 14))
-                    .frame(width: 28, height: 28)
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 16))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).helloPointer()
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .buttonStyle(.plain)
+            .helloPointer()
             .foregroundStyle(helloSecondary)
-            .help("编辑待办")
-            Button {
-                deleteTarget = todo
-            } label: {
-                Image(systemName: "trash")
-                    .font(.system(size: 14))
-                    .frame(width: 28, height: 28)
-            }
-            .buttonStyle(.plain).helloPointer()
-            .foregroundStyle(helloSecondary)
-            .help("删除待办")
+            .help("更多操作")
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 12).fill(selected ? helloAccentSoft.opacity(0.85) : helloSurface))
@@ -432,6 +484,15 @@ struct TodosView: View {
         .onTapGesture {
             highlightedTodoId = todo.id
         }
+    }
+
+    private func todoMetaChip(_ title: String, color: Color) -> some View {
+        Text(title)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.11), in: Capsule())
     }
 
     private func syncTodoHighlight() {
@@ -534,6 +595,7 @@ struct TodosView: View {
             selectedQuickDue = ""
             hasDueDate = false
             reminderEnabled = true
+            model.showToast("记下了，之后慢慢安排")
         } catch {
             errorMessage = error.localizedDescription
         }

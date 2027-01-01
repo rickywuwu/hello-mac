@@ -85,6 +85,17 @@ final class HelloMacTests: XCTestCase {
         XCTAssertTrue(after[todo.id]?.isEmpty ?? true)
     }
 
+    func testTodoKeepsMultilineContent() async throws {
+        let (repo, root) = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let content = "整理方案\n记录风险与结论\n\n留一个后续动作"
+        let saved = try await repo.saveTodo(TodoItem(title: content))
+        let loaded = try await repo.listTodos().first { $0.id == saved.id }
+
+        XCTAssertEqual(loaded?.title, content)
+    }
+
     func testReminderDateAndReceipts() async throws {
         let (repo, root) = try makeRepository()
         defer { try? FileManager.default.removeItem(at: root) }

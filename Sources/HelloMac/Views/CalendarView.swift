@@ -707,16 +707,37 @@ struct CalendarEditorSheet: View {
                 .foregroundStyle(helloText)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("标题")
+                Text(isTodo ? "待办内容" : "标题")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(helloSecondary)
-                TextField("输入标题", text: $title)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 14.5))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                if isTodo {
+                    ZStack(alignment: .topLeading) {
+                        if title.isEmpty {
+                            Text("可以写几行，先把想法放下来")
+                                .font(.system(size: 14.5))
+                                .foregroundStyle(helloSecondary.opacity(0.72))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 11)
+                                .allowsHitTesting(false)
+                        }
+                        TextEditor(text: $title)
+                            .font(.system(size: 14.5))
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 76, maxHeight: 150)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 5)
+                    }
+                    .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(helloBorder, lineWidth: 1))
+                } else {
+                    TextField("输入标题", text: $title)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14.5))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(helloCanvas, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(helloBorder, lineWidth: 1))
+                }
             }
 
             if isTodo {
@@ -955,10 +976,10 @@ struct CalendarEditorSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 11).stroke(helloBorder, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("备注")
+                Text("补充说明（可选）")
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(helloSecondary)
-                TextField("补充说明、地点或链接…", text: $notes, axis: .vertical)
+                TextField("地点、链接或下一步…", text: $notes, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5))
                     .lineLimit(2...4)
@@ -1100,7 +1121,7 @@ struct CalendarEditorSheet: View {
         errorText = ""
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            errorText = "标题不能为空"
+            errorText = isTodo ? "待办内容不能为空" : "标题不能为空"
             return
         }
         if !isTodo {
