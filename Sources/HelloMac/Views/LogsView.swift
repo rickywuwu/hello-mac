@@ -15,6 +15,11 @@ private enum LogGroupingMode: String, CaseIterable, Identifiable {
     }
 }
 
+private enum HelloFontSize {
+    // 与笔记编辑器共用一组高频字号，避免菜单过长，也避免用户输入造成布局和选区问题。
+    static let options = [10, 11, 12, 14, 16, 18, 20, 22, 26, 28, 36, 48, 56, 72]
+}
+
 struct LogsView: View {
     @EnvironmentObject var model: AppModel
     @State private var plainContent = ""
@@ -51,6 +56,7 @@ struct LogsView: View {
     @State private var logFindResult = FindReplaceResult.empty
     @State private var logShowsReplace = false
     @State private var lastLogFindQuery = ""
+    @State private var logFontSizeLabel = "默认"
 
     private let logMonthPreviewLimit = 8
 
@@ -596,14 +602,13 @@ struct LogsView: View {
 
     private var fontSizeMenu: some View {
         Menu {
-            ForEach([13, 14, 16, 18, 22, 28], id: \.self) { size in
-                Button("\(size) pt") {
-                    richController.setFontSize(CGFloat(size))
-                    richController.focus()
+            ForEach(HelloFontSize.options, id: \.self) { size in
+                Button("\(size)px") {
+                    applyLogFontSize(size)
                 }
             }
         } label: {
-            Label("字号", systemImage: "textformat.size")
+            Text(logFontSizeLabel)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(helloSecondary)
                 .padding(.horizontal, 8)
@@ -615,6 +620,13 @@ struct LogsView: View {
         .helloPointer()
         .help("调整字号")
         .disabled(isLoading)
+    }
+
+    private func applyLogFontSize(_ size: Int) {
+        guard HelloFontSize.options.contains(size) else { return }
+        richController.setFontSize(CGFloat(size))
+        logFontSizeLabel = "\(size)px"
+        richController.focus()
     }
 
     private func formatButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
@@ -717,6 +729,7 @@ struct LogsView: View {
         statsBox.task?.cancel()
         statsBox.task = nil
         isLoading = true
+        logFontSizeLabel = "默认"
         loadedDate = date
         do {
             let record = try await model.repository.log(date: date)

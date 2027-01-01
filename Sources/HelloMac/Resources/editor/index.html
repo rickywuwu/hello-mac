@@ -189,6 +189,11 @@
         'todo', 'blockquote', 'codeBlock', 'divider', 'insertTable', 'clearStyle', '|',
         'undo', 'redo'
       ];
+      const fontSizeOptions = new Set([10, 11, 12, 14, 16, 18, 20, 22, 26, 28, 36, 48, 56, 72]);
+      const fontSizeList = Array.from(
+        { length: 72 - 10 + 1 },
+        (_, index) => `${10 + index}px`
+      );
 
       let editor = null;
       let toolbar = null;
@@ -523,6 +528,52 @@
         bar.dataset.helloImageWired = '1';
       }
 
+      function normalizeDefaultFontLabel(root) {
+        if (!root) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let node = walker.nextNode();
+        while (node) {
+          if (node.nodeValue && node.nodeValue.includes('默认字号')) {
+            node.nodeValue = node.nodeValue.replaceAll('默认字号', '默认');
+          }
+          node = walker.nextNode();
+        }
+      }
+
+      function enhanceFontSizeList(item) {
+        const list = item?.querySelector('.w-e-select-list');
+        const ul = list?.querySelector('ul');
+        if (!list || !ul) return;
+        normalizeDefaultFontLabel(ul.querySelector('li[data-value=""]'));
+
+        ul.querySelectorAll('li[data-value]').forEach((li) => {
+          const value = li.getAttribute('data-value') || '';
+          const size = Number.parseInt(value, 10);
+          if (value && !fontSizeOptions.has(size)) li.style.display = 'none';
+        });
+      }
+
+      function wireFontSizeMenu(attempt = 0) {
+        const bar = document.querySelector('#toolbar .w-e-toolbar');
+        const button = bar?.querySelector('[data-menu-key="fontSize"]');
+        const item = button?.closest('.w-e-bar-item');
+        if (!bar || !button || !item) {
+          if (attempt < 20) requestAnimationFrame(() => wireFontSizeMenu(attempt + 1));
+          return;
+        }
+        normalizeDefaultFontLabel(button);
+        enhanceFontSizeList(item);
+        if (item.dataset.helloFontSizeWired !== '1') {
+          item.dataset.helloFontSizeWired = '1';
+          button.addEventListener('click', () => requestAnimationFrame(() => enhanceFontSizeList(item)));
+          const observer = new MutationObserver(() => {
+            normalizeDefaultFontLabel(button);
+            enhanceFontSizeList(item);
+          });
+          observer.observe(item, { childList: true, subtree: true, characterData: true });
+        }
+      }
+
       const findState = { query: '', activeIndex: -1 };
 
       function findTextNodes() {
@@ -668,7 +719,7 @@
             placeholder: '开始记录你的想法…',
             hoverbarKeys: { text: { menuKeys: [] } },
             MENU_CONF: {
-              fontSize: { fontSizeList: ['13px', '14px', '16px', '18px', '22px', '28px'] }
+              fontSize: { fontSizeList }
             },
             onChange: () => handleChange()
           },
@@ -683,6 +734,7 @@
         installCustomCaret();
         // wangEditor 会在下一帧完成工具条 DOM，等原生菜单按钮生成后再接管点击。
         requestAnimationFrame(wireNativeImageButton);
+        requestAnimationFrame(wireFontSizeMenu);
 
         document.addEventListener('paste', (event) => {
           const items = Array.from(event.clipboardData?.items || []);
