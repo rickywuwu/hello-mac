@@ -261,7 +261,15 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         return await withCheckedContinuation { continuation in
             let script = """
             if (!window.HelloEditor || typeof window.HelloEditor.\(method) !== 'function') { return null; }
-            const result = window.HelloEditor.\(method)(query, direction, restart, replacement);
+            // `find` does not pass a replacement argument. `callAsyncJavaScript`
+            // exposes only the keys present in `arguments`, so reading the bare
+            // `replacement` variable unconditionally raises a ReferenceError and
+            // makes a valid note search look like an empty result.
+            const q = typeof query === 'undefined' ? '' : String(query);
+            const d = typeof direction === 'undefined' ? 1 : Number(direction);
+            const r = typeof restart === 'undefined' ? false : Boolean(restart);
+            const replacementValue = typeof replacement === 'undefined' ? '' : String(replacement);
+            const result = window.HelloEditor.\(method)(q, d, r, replacementValue);
             return result == null ? null : JSON.stringify(result);
             """
             webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { result in
