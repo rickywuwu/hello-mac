@@ -72,7 +72,7 @@ struct CalendarView: View {
         return GeometryReader { geo in
             HStack(spacing: 0) {
                 calendarPane(map: occurrenceMap)
-                    .frame(width: min(max(geo.size.width * 0.46, 480), 680))
+                    .frame(width: min(max(geo.size.width * 0.40, 420), 560))
                 dayPane(map: occurrenceMap)
             }
         }
@@ -213,28 +213,26 @@ struct CalendarView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 6)
 
-            GeometryReader { geo in
-                let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
-                let cellHeight = min(max((geo.size.height - 32) / 6, 64), 76)
-                ZStack {
-                    LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(cells, id: \.key) { cell in
-                            dayCell(cell, dayOccurrences: map[cell.key] ?? [])
-                                .frame(height: cellHeight)
-                        }
-                    }
-                    if isReloading {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(helloSurface.opacity(0.84))
-                            .overlay {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(helloAccent)
-                                    .accessibilityLabel("正在加载日历")
-                            }
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
+            ZStack {
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(cells, id: \.key) { cell in
+                        dayCell(cell, dayOccurrences: map[cell.key] ?? [])
+                            .frame(height: 58)
                     }
                 }
+                if isReloading {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(helloSurface.opacity(0.84))
+                        .overlay {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(helloAccent)
+                                .accessibilityLabel("正在加载日历")
+                        }
+                }
             }
+            .frame(maxWidth: .infinity, minHeight: 378, maxHeight: 378, alignment: .top)
             .padding(.horizontal, 20)
             .padding(.bottom, 8)
 
@@ -771,7 +769,10 @@ struct CalendarEditorSheet: View {
                         Spacer()
                         Toggle("", isOn: $hasDueDate)
                             .labelsHidden()
-                            .toggleStyle(.switch).helloPointer()
+                            .toggleStyle(.switch)
+                            .tint(helloAccent)
+                            .controlSize(.small)
+                            .helloPointer()
                     }
                     if hasDueDate {
                         Button {
@@ -822,7 +823,10 @@ struct CalendarEditorSheet: View {
                             .font(.system(size: 13.5, weight: .medium))
                         Spacer()
                         Toggle("全天", isOn: $allDay)
-                            .toggleStyle(.switch).helloPointer()
+                            .toggleStyle(.switch)
+                            .tint(helloAccent)
+                            .controlSize(.small)
+                            .helloPointer()
                             .font(.system(size: 13.5))
                     }
                     Button {
@@ -874,7 +878,10 @@ struct CalendarEditorSheet: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("定时提醒", isOn: $reminderEnabled)
-                    .toggleStyle(.switch).helloPointer()
+                    .toggleStyle(.switch)
+                    .tint(helloAccent)
+                    .controlSize(.small)
+                    .helloPointer()
                     .font(.system(size: 13.5, weight: .medium))
                 if reminderEnabled {
                     HStack(spacing: 12) {
@@ -925,7 +932,10 @@ struct CalendarEditorSheet: View {
                     .frame(width: 160)
                     Spacer()
                     Toggle("结束日期", isOn: $hasRepeatUntil)
-                        .toggleStyle(.switch).helloPointer()
+                        .toggleStyle(.switch)
+                        .tint(helloAccent)
+                        .controlSize(.small)
+                        .helloPointer()
                         .font(.system(size: 13.5))
                 }
                 if hasRepeatUntil {

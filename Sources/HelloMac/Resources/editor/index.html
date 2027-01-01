@@ -404,16 +404,7 @@
           return menu.matches('button') ? menu : menu.querySelector('button');
         };
 
-        const annotate = () => {
-          Object.entries(shortcuts).forEach(([menuKey, shortcut]) => {
-            const button = findButton(menuKey);
-            if (!button) return;
-            button.setAttribute('aria-keyshortcuts', shortcut.display);
-            const title = button.getAttribute('title') || shortcut.label;
-            if (!title.includes(shortcut.display)) button.setAttribute('title', `${shortcut.label}（${shortcut.display}）`);
-          });
-        };
-        requestAnimationFrame(annotate);
+        annotateToolbarAccessibility(shortcuts, findButton);
 
         root.addEventListener('keydown', (event) => {
           if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
@@ -427,6 +418,50 @@
           event.stopPropagation();
           button.click();
         });
+      }
+
+      // wangEditor 默认只给少数按钮设置可访问名称，剩余按钮在 macOS 辅助功能树中会退化为“按钮”。
+      // 统一补上 aria-label/title，既改善 VoiceOver，也让工具栏提示保持一致。
+      function annotateToolbarAccessibility(shortcuts = {}, findButton = null) {
+        const labels = {
+          headerSelect: '正文与标题',
+          bold: '加粗',
+          italic: '倾斜',
+          underline: '下划线',
+          through: '删除线',
+          code: '行内代码',
+          color: '文字颜色',
+          bgColor: '背景颜色',
+          insertLink: '插入链接',
+          insertImage: '插入图片',
+          bulletedList: '无序列表',
+          numberedList: '有序列表',
+          todo: '待办列表',
+          blockquote: '引用',
+          codeBlock: '代码块',
+          divider: '分割线',
+          insertTable: '插入表格',
+          clearStyle: '清除格式',
+          undo: '撤销',
+          redo: '重做'
+        };
+        const annotate = () => {
+          Object.entries(labels).forEach(([menuKey, label]) => {
+            const menu = document.querySelector(`#toolbar [data-menu-key="${menuKey}"]`);
+            const button = findButton ? findButton(menuKey) : (menu?.matches('button') ? menu : menu?.querySelector('button'));
+            if (!button) return;
+            const shortcut = shortcuts[menuKey];
+            const fullLabel = shortcut ? `${label}（${shortcut.display}）` : label;
+            button.setAttribute('aria-label', fullLabel);
+            button.setAttribute('title', fullLabel);
+            if (shortcut) button.setAttribute('aria-keyshortcuts', shortcut.display);
+            if (menuKey === 'headerSelect' || ['color', 'bgColor', 'insertLink', 'insertTable'].includes(menuKey)) {
+              button.setAttribute('aria-haspopup', 'menu');
+            }
+          });
+        };
+        requestAnimationFrame(annotate);
+        setTimeout(annotate, 120);
       }
 
       function applyTheme(theme) {
@@ -447,6 +482,8 @@
         } catch (error) {
           console.error('clear selection failed', error);
         }
+        const source = String(html || '');
+        const isBlankDocument = /^\s*(?:<p>\s*(?:<br\s*\/?>)?\s*<\/p>|<br\s*\/?>)?\s*$/i.test(source);
         if (Array.isArray(editor.children) && typeof editor.updateView === 'function') {
           try {
             editor.children = [{ type: 'paragraph', children: [{ text: '' }] }];
@@ -455,6 +492,13 @@
             if (editor.history) {
               editor.history.undos = [];
               editor.history.redos = [];
+            }
+            // 空笔记不再走“手动改节点 + setHtml”的组合路径。
+            // wangEditor/Slate 在 <p><br></p> 上会偶发触发 selection 相关异常，
+            // 直接刷新空节点既更安全，也比解析空 HTML 更轻。
+            if (isBlankDocument) {
+              editor.updateView();
+              return;
             }
             editor.setHtml(html);
             if (editor.history) {
@@ -652,6 +696,7 @@
           if (state.noteId) post({ type: 'requestImage', noteId: state.noteId, sessionId: state.sessionId });
         }, { capture: true });
         bar.dataset.helloImageWired = '1';
+        annotateToolbarAccessibility();
       }
 
       const findState = { query: '', activeIndex: -1 };

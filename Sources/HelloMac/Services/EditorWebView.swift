@@ -79,6 +79,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var lastSavedSeq = 0
     private var autoSaveInterval = 10
     private var loadStartedAt: UInt64 = 0
+    private var loadRetryCount = 0
     private var currentHTML = ""
     private var currentHTMLFingerprint = ""
 
@@ -137,6 +138,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         ready = false
         currentSessionId = UUID().uuidString
         lastSavedSeq = 0
+        loadRetryCount = 0
         loadStartedAt = DispatchTime.now().uptimeNanoseconds
         OperationLog.shared.record(
             module: "笔记",
@@ -203,6 +205,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         currentSessionId = UUID().uuidString
         revision = note.summary.revision
         lastSavedSeq = 0
+        loadRetryCount = 0
         pendingTheme = theme
         loadStartedAt = DispatchTime.now().uptimeNanoseconds
         let fingerprint = NoteSnapshotStore.fingerprint(note.html)
@@ -254,14 +257,36 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
 
     private func applyLoad(_ payload: [String: Any]) {
         webView.callAsyncJavaScript(
-            "if (window.HelloEditor) { window.HelloEditor.load(payload); }",
+            "if (window.HelloEditor) { window.HelloEditor.load(payload); return true; } return false;",
             arguments: ["payload": payload],
             in: nil,
             in: .page
         ) { [weak self] result in
             if case .failure(let error) = result {
-                OperationLog.shared.record(module: "笔记", action: "编辑器加载", error: error.localizedDescription)
-                self?.onBridgeError?("加载笔记内容失败：\(error.localizedDescription)")
+                guard let self,
+                      let noteId = payload["noteId"] as? String,
+                      let sessionId = payload["sessionId"] as? String,
+                      self.currentNoteId == noteId,
+                      self.currentSessionId == sessionId else { return }
+                if self.loadRetryCount < 1 {
+                    self.loadRetryCount += 1
+                    OperationLog.shared.record(
+                        module: "笔记",
+                        action: "编辑器加载重试",
+                        error: error.localizedDescription,
+                        detail: "note=\(String(noteId.prefix(8)))"
+                    )
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        guard let self,
+                              self.currentNoteId == noteId,
+                              self.currentSessionId == sessionId else { return }
+                        self.applyLoad(payload)
+                    }
+                } else {
+                    OperationLog.shared.record(module: "笔记", action: "编辑器加载", error: error.localizedDescription)
+                    self.onBridgeError?("加载笔记内容失败：\(error.localizedDescription)")
+                }
             }
         }
     }
