@@ -173,7 +173,7 @@ struct SettingsView: View {
                         Button("选择目录") { chooseBackupDirectory() }
                             .helloPointer()
                     }
-                    Text("当前数据：日志 \(counts["logs"] ?? 0) 篇 · 笔记 \(counts["notes"] ?? 0) 条 · 待办 \(counts["todos"] ?? 0) 项 · 日程 \(counts["events"] ?? 0) 项 · 快捷链接 \(counts["quickLinks"] ?? 0) 条 · 图片 \(counts["assets"] ?? 0) 张")
+                    Text("当前数据：小记 \(counts["logs"] ?? 0) 条 · 笔记 \(counts["notes"] ?? 0) 条 · 待办 \(counts["todos"] ?? 0) 项 · 日程 \(counts["events"] ?? 0) 项 · 快捷链接 \(counts["quickLinks"] ?? 0) 条 · 图片 \(counts["assets"] ?? 0) 张")
                         .font(.system(size: 13))
                         .foregroundStyle(helloSecondary)
                     HStack(spacing: 10) {
@@ -246,7 +246,7 @@ struct SettingsView: View {
             }
         } message: {
             if let manifest = restoreManifest {
-                Text("将恢复：日志 \(manifest.logs) 篇、笔记 \(manifest.notes) 条、待办 \(manifest.todos) 项、日程 \(manifest.events) 项、快捷链接 \(manifest.quickLinks) 条、图片 \(manifest.assets) 张。将覆盖当前全部数据，确定继续吗？")
+                Text("将恢复：小记 \(manifest.logs) 条、笔记 \(manifest.notes) 条、待办 \(manifest.todos) 项、日程 \(manifest.events) 项、快捷链接 \(manifest.quickLinks) 条、图片 \(manifest.assets) 张。将覆盖当前全部数据，确定继续吗？")
             } else {
                 Text("确定使用该备份覆盖当前数据吗？")
             }
@@ -477,7 +477,7 @@ struct SettingsView: View {
         }
         do {
             let manifest = try await model.restoreBackup(from: folder)
-            statusText = "已恢复备份（日志 \(manifest.logs)、笔记 \(manifest.notes)、待办 \(manifest.todos)、日程 \(manifest.events)、快捷链接 \(manifest.quickLinks)）"
+            statusText = "已恢复备份（小记 \(manifest.logs)、笔记 \(manifest.notes)、待办 \(manifest.todos)、日程 \(manifest.events)、快捷链接 \(manifest.quickLinks)）"
             model.showToast("备份已恢复")
             refreshCounts()
         } catch {

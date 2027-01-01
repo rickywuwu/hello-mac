@@ -47,11 +47,11 @@ swift run -c release EditorPerfSpike --auto
 | 场景 | 结果 |
 | --- | --- |
 | `small`（200 字）输入到下一帧 P95 | 18 ms |
-| `multi50k`（200 段 × 250 字）输入到下一帧 P95 | 19 ms，通过 ≤100 ms 目标 |
-| `single50k`（单段 5 万字）输入到下一帧 P95 | **178 ms（未通过 ≤100 ms 目标）** |
-| `multi50k` / `single50k` `setHtml` 加载 | 551 ms / 498 ms |
-| 5 万字完整 HTML 经 `evaluateJavaScript` 桥接 P95 | 6.54 ms（约 150 KB） |
+| `multi50k`（200 段 × 250 字）输入到下一帧 P95 | 18 ms，通过 ≤100 ms 目标 |
+| `single50k`（单段 5 万字）输入到下一帧 P95 | **141 ms（仍未通过 ≤100 ms 目标）** |
+| `multi50k` / `single50k` `setHtml` 加载 | 557 ms / 460 ms |
+| 5 万字完整 HTML 经 `evaluateJavaScript` 桥接 P95 | 3.42 ms（约 150 KB） |
 
-结论：多段结构的 5 万字笔记在当前机器上输入流畅，完整快照桥接成本可接受；但**单段 5 万字长段落会超过 100ms 目标**，进入正式实现前需要验证真实中文输入法组词、强制单段长文限制或长文分段方案。当前输入测量使用 `execCommand('insertText')` 连续注入中文，不等同于真实键盘/IME 事件。
+结论：本轮相对历史参考值，多段输入由 19ms 降至 18ms，单段输入由 178ms 降至 141ms，桥接由 6.54ms 降至 3.42ms；但本轮为单次 Release 复测，改善幅度需要后续多轮复测确认。多段结构的 5 万字笔记仍然流畅，完整快照桥接成本可接受；**单段 5 万字长段落仍超过 100ms 目标**，wangEditor/Slate 的主要瓶颈仍在长段落布局与输入后重渲染。当前输入测量使用 `execCommand('insertText')` 连续注入中文，不等同于真实键盘/IME 事件。
 
 `spike-report.json` 被 `.gitignore` 忽略，可通过上述命令重新生成。

@@ -10,6 +10,14 @@ struct EditorSaveResult {
     let isConflict: Bool
 }
 
+private struct EditorBridgeTimeoutError: LocalizedError {
+    let action: String
+
+    var errorDescription: String? {
+        "编辑器桥接超时：\(action)"
+    }
+}
+
 final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
     private let repository: Repository
 
@@ -62,9 +70,9 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private struct SaveRequest {
         let noteId: String
         let sessionId: String
-        let seq: Int
-        let html: String
-        let continuation: CheckedContinuation<EditorSaveResult, Never>
+        var seq: Int
+        var html: String
+        var continuations: [CheckedContinuation<EditorSaveResult, Never>]
     }
     private var saveQueue: [SaveRequest] = []
     private var saveWorkerActive = false
@@ -76,6 +84,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?
+    var onDraftRestored: ((String) -> Void)?
     var onBridgeError: ((String) -> Void)?
     var onRequestImage: (() -> Void)?
 
@@ -117,6 +126,65 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         onBridgeError?("编辑器加载失败：\(error.localizedDescription)")
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let noteId = currentNoteId
+        let oldSessionId = currentSessionId
+        let noteRevision = revision
+        let html = currentHTML
+        let fingerprint = currentHTMLFingerprint
+        let theme = pendingTheme
+
+        ready = false
+        currentSessionId = UUID().uuidString
+        lastSavedSeq = 0
+        loadStartedAt = DispatchTime.now().uptimeNanoseconds
+        OperationLog.shared.record(
+            module: "笔记",
+            action: "编辑器进程恢复",
+            error: "WebContent 进程终止",
+            detail: "note=\(String(noteId?.prefix(8) ?? "none")) oldSession=\(String(oldSessionId.prefix(8)))"
+        )
+
+        guard let noteId, !noteId.isEmpty else {
+            loadEditorPage()
+            return
+        }
+
+        let newSessionId = currentSessionId
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let draft = await NoteDraftStore.shared.load(
+                noteId: noteId,
+                revision: noteRevision,
+                baseFingerprint: fingerprint
+            )
+            let snapshot = draft == nil
+                ? await NoteSnapshotStore.shared.load(noteId: noteId, revision: noteRevision, fingerprint: fingerprint)
+                : nil
+            guard self.currentNoteId == noteId, self.currentSessionId == newSessionId else { return }
+
+            var payload: [String: Any] = [
+                "noteId": noteId,
+                "sessionId": newSessionId,
+                "revision": noteRevision,
+                "htmlFingerprint": fingerprint,
+                "theme": theme,
+                "autoSaveInterval": self.autoSaveInterval,
+            ]
+            if let draft, !draft.snapshot.isEmpty {
+                payload["draftSnapshot"] = draft.snapshot
+                payload["draftSeq"] = draft.seq
+            } else if let snapshot, !snapshot.isEmpty {
+                payload["snapshot"] = snapshot
+            } else {
+                payload["html"] = html
+            }
+
+            self.pendingLoad = payload
+            self.loadEditorPage()
+        }
+    }
+
     private func markReadyIfNeeded() {
         guard !ready else { return }
         ready = true
@@ -130,7 +198,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         }
     }
 
-    func load(note: NoteDetail, theme: String, snapshot: String? = nil) {
+    func load(note: NoteDetail, theme: String, snapshot: String? = nil, draft: NoteDraft? = nil) {
         currentNoteId = note.summary.id
         currentSessionId = UUID().uuidString
         revision = note.summary.revision
@@ -148,7 +216,10 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             "theme": theme,
             "autoSaveInterval": autoSaveInterval,
         ]
-        if let snapshot, !snapshot.isEmpty {
+        if let draft, !draft.snapshot.isEmpty {
+            payload["draftSnapshot"] = draft.snapshot
+            payload["draftSeq"] = draft.seq
+        } else if let snapshot, !snapshot.isEmpty {
             payload["snapshot"] = snapshot
         } else {
             payload["html"] = note.html
@@ -213,6 +284,36 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         return String(array.dropFirst().dropLast())
     }
 
+    /// WebKit 回调异常时不能让 Swift continuation 永久等待。
+    /// 迟到回调会被 completed 标记丢弃，不会二次 resume。
+    private func callAsyncJavaScriptWithTimeout(
+        _ script: String,
+        arguments: [String: Any],
+        action: String,
+        timeout: TimeInterval
+    ) async -> Result<Any?, Error> {
+        await withCheckedContinuation { continuation in
+            var completed = false
+            let finish: (Result<Any?, Error>) -> Void = { result in
+                guard !completed else { return }
+                completed = true
+                continuation.resume(returning: result)
+            }
+
+            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { result in
+                DispatchQueue.main.async {
+                    switch result {
+                    case .success(let value): finish(.success(value))
+                    case .failure(let error): finish(.failure(error))
+                    }
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                finish(.failure(EditorBridgeTimeoutError(action: action)))
+            }
+        }
+    }
+
     func insertImage(data: Data, mime: String, name: String) async throws {
         guard let noteId = currentNoteId else { throw HelloError("当前没有打开笔记") }
         let assetId = try await repository.saveNoteAsset(noteId: noteId, data: data, mime: mime, name: name)
@@ -258,8 +359,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
 
     private func callFindReplaceMethod(_ method: String, arguments: [String: Any]) async -> FindReplaceResult {
         guard ready else { return .empty }
-        return await withCheckedContinuation { continuation in
-            let script = """
+        let script = """
             if (!window.HelloEditor || typeof window.HelloEditor.\(method) !== 'function') { return null; }
             // `find` does not pass a replacement argument. `callAsyncJavaScript`
             // exposes only the keys present in `arguments`, so reading the bare
@@ -272,20 +372,20 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             const result = window.HelloEditor.\(method)(q, d, r, replacementValue);
             return result == null ? null : JSON.stringify(result);
             """
-            webView.callAsyncJavaScript(script, arguments: arguments, in: nil, in: .page) { result in
-                guard case .success(let value) = result,
-                      let raw = value as? String,
-                      let data = raw.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    continuation.resume(returning: .empty)
-                    return
-                }
-                let index = (json["index"] as? NSNumber)?.intValue ?? 0
-                let count = (json["count"] as? NSNumber)?.intValue ?? 0
-                let replaced = (json["replaced"] as? NSNumber)?.intValue ?? 0
-                continuation.resume(returning: FindReplaceResult(index: index, count: count, replaced: replaced))
+        let result = await callAsyncJavaScriptWithTimeout(script, arguments: arguments, action: method, timeout: 2)
+        guard case .success(let value) = result,
+              let raw = value as? String,
+              let data = raw.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            if case .failure(let error) = result {
+                OperationLog.shared.record(module: "笔记", action: "编辑器查找替换", error: error.localizedDescription)
             }
+            return .empty
         }
+        let index = (json["index"] as? NSNumber)?.intValue ?? 0
+        let count = (json["count"] as? NSNumber)?.intValue ?? 0
+        let replaced = (json["replaced"] as? NSNumber)?.intValue ?? 0
+        return FindReplaceResult(index: index, count: count, replaced: replaced)
     }
 
     private enum FlushPassOutcome {
@@ -366,7 +466,10 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         }
         let snapshotNoteId = snapshot.noteId
         let snapshotSession = snapshot.sessionId
-        guard snapshotNoteId == currentNoteId, snapshotSession == currentSessionId, snapshotNoteId == noteId else {
+        guard snapshotNoteId == currentNoteId,
+              snapshotSession == currentSessionId,
+              snapshotNoteId == noteId,
+              snapshot.revision == revision else {
             OperationLog.shared.record(module: "笔记", action: "编辑器保存桥接", error: "会话已过期", detail: "note=\(String(snapshotNoteId.prefix(8)))")
             return .failed
         }
@@ -392,32 +495,39 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     private func requestFlushPayload() async -> Result<Any?, Error> {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Result<Any?, Error>, Never>) in
-            // 不直接返回 JavaScript object。WKWebView 在不同版本/上下文下可能将其桥接为
-            // NSDictionary、JSValue 或其他类型，导致保存内容被误判为无效。
-            let script = """
+        // 不直接返回 JavaScript object。WKWebView 在不同版本/上下文下可能将其桥接为
+        // NSDictionary、JSValue 或其他类型，导致保存内容被误判为无效。
+        let script = """
             if (!window.HelloEditor) { return null; }
             const snapshot = window.HelloEditor.flush();
             return snapshot == null ? null : JSON.stringify(snapshot);
             """
-            webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
-                switch result {
-                case .success(let value): continuation.resume(returning: .success(value))
-                case .failure(let error): continuation.resume(returning: .failure(error))
-                }
-            }
-        }
+        return await callAsyncJavaScriptWithTimeout(script, arguments: [:], action: "flush", timeout: 6)
     }
 
     private func saveSnapshot(noteId: String, sessionId: String, seq: Int, html: String) async -> EditorSaveResult {
         await withCheckedContinuation { continuation in
-            saveQueue.append(SaveRequest(
-                noteId: noteId,
-                sessionId: sessionId,
-                seq: seq,
-                html: html,
-                continuation: continuation
-            ))
+            // 同一会话中，队列里的旧正文没有保存价值。只保留最新 seq，
+            // 但要唤醒所有等待旧请求的调用者，避免切换笔记时出现悬挂 continuation。
+            if let lastIndex = saveQueue.indices.last,
+               saveQueue[lastIndex].noteId == noteId,
+               saveQueue[lastIndex].sessionId == sessionId {
+                if seq >= saveQueue[lastIndex].seq {
+                    saveQueue[lastIndex].seq = seq
+                    saveQueue[lastIndex].html = html
+                    saveQueue[lastIndex].continuations.append(continuation)
+                } else {
+                    continuation.resume(returning: EditorSaveResult(ok: true, revision: revision, error: nil, isConflict: false))
+                }
+            } else {
+                saveQueue.append(SaveRequest(
+                    noteId: noteId,
+                    sessionId: sessionId,
+                    seq: seq,
+                    html: html,
+                    continuations: [continuation]
+                ))
+            }
             processSaveQueue()
         }
     }
@@ -428,7 +538,8 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         saveWorkerActive = true
         Task { @MainActor [weak self] in
             guard let self else {
-                request.continuation.resume(returning: EditorSaveResult(ok: false, revision: nil, error: "编辑器已关闭", isConflict: false))
+                let result = EditorSaveResult(ok: false, revision: nil, error: "编辑器已关闭", isConflict: false)
+                request.continuations.forEach { $0.resume(returning: result) }
                 return
             }
             let result = await self.performSaveSnapshot(
@@ -437,7 +548,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                 seq: request.seq,
                 html: request.html
             )
-            request.continuation.resume(returning: result)
+            request.continuations.forEach { $0.resume(returning: result) }
             self.saveWorkerActive = false
             self.processSaveQueue()
         }
@@ -467,6 +578,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             if let newRevision = result.revision, noteId == currentNoteId, sessionId == currentSessionId {
                 revision = newRevision
             }
+            Task { await NoteDraftStore.shared.remove(noteId: noteId, throughSeq: seq) }
         }
         sendAck(
             noteId: noteId,
@@ -534,13 +646,49 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                 OperationLog.shared.recordIfNeeded(module: "笔记", action: "编辑器加载", durationMs: durationMs, detail: detail, thresholdMs: 120)
                 loadStartedAt = 0
             }
-            if noteId == currentNoteId { onLoaded?(noteId) }
+            if noteId == currentNoteId {
+                onLoaded?(noteId)
+                if (body["draftRestored"] as? Bool) == true {
+                    onDraftRestored?(noteId)
+                }
+            }
         case "snapshot":
-            guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String, let html = body["html"] as? String else { return }
+            guard let noteId = body["noteId"] as? String,
+                  let sessionId = body["sessionId"] as? String,
+                  let html = body["html"] as? String else { return }
             let seq = (body["seq"] as? NSNumber)?.intValue ?? 0
-            guard noteId == currentNoteId, sessionId == currentSessionId else { return }
+            let snapshotRevision = (body["revision"] as? NSNumber)?.intValue ?? 0
+            guard noteId == currentNoteId,
+                  sessionId == currentSessionId,
+                  snapshotRevision == revision else { return }
             Task { [weak self] in
                 _ = await self?.saveSnapshot(noteId: noteId, sessionId: sessionId, seq: seq, html: html)
+            }
+        case "draftSnapshot":
+            guard let noteId = body["noteId"] as? String,
+                  let sessionId = body["sessionId"] as? String,
+                  let fingerprint = body["fingerprint"] as? String,
+                  let snapshot = body["snapshot"] as? String else { return }
+            let draftRevision = (body["revision"] as? NSNumber)?.intValue ?? 0
+            let seq = (body["seq"] as? NSNumber)?.intValue ?? 0
+            guard noteId == currentNoteId,
+                  sessionId == currentSessionId,
+                  draftRevision == revision,
+                  seq > lastSavedSeq else { return }
+            Task { [weak self] in
+                guard let self,
+                      noteId == self.currentNoteId,
+                      sessionId == self.currentSessionId,
+                      draftRevision == self.revision,
+                      seq > self.lastSavedSeq else { return }
+                await NoteDraftStore.shared.save(
+                    noteId: noteId,
+                    sessionId: sessionId,
+                    revision: draftRevision,
+                    seq: seq,
+                    baseFingerprint: fingerprint,
+                    snapshot: snapshot
+                )
             }
         case "snapshotCache":
             guard let noteId = body["noteId"] as? String, !noteId.isEmpty,

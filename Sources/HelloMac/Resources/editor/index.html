@@ -33,7 +33,10 @@
       background: var(--h-bg);
       color: var(--h-ink);
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      font-weight: 400;
+      letter-spacing: 0;
       -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
     }
     body { display: flex; flex-direction: column; box-sizing: border-box; }
     /* 固定工具条：稳定、可发现，不随选区或鼠标位置跳动 */
@@ -70,6 +73,7 @@
     .w-e-text-container [data-slate-editor] {
       color: var(--h-ink);
       font-size: 16px;
+      font-weight: 400;
       line-height: 1.75;
       caret-color: transparent;
       padding: 0 !important;
@@ -106,9 +110,23 @@
     #toolbar .w-e-bar-item button {
       color: var(--h-ink) !important;
       min-width: 28px;
-      height: 28px;
-      border-radius: 6px;
+      height: 30px;
+      border-radius: 8px;
       padding: 0 4px;
+    }
+    /* 飞书式层级入口：正文/H1/H2/H3，不提供自由字号。 */
+    #toolbar .w-e-bar-item[data-menu-key="headerSelect"],
+    #toolbar .w-e-bar-item:has(> button[data-menu-key="headerSelect"]),
+    #toolbar .w-e-bar-item > button[data-menu-key="headerSelect"] {
+      flex: 0 0 76px;
+    }
+    #toolbar .w-e-bar-item[data-menu-key="headerSelect"] > button,
+    #toolbar .w-e-bar-item > button[data-menu-key="headerSelect"] {
+      color: var(--h-ink) !important;
+      font-size: 14.5px !important;
+      font-weight: 500 !important;
+      justify-content: space-between;
+      padding: 0 10px !important;
     }
     #toolbar .w-e-bar-item button { cursor: pointer !important; }
     #toolbar .w-e-bar-item button:hover { background: var(--h-soft) !important; }
@@ -125,6 +143,41 @@
       z-index: 1000;
     }
     .w-e-bar-item-menus-container button, .w-e-select-list button { color: var(--h-ink) !important; }
+    /* 所有选择菜单使用同一套紧凑的 macOS 风格列表，避免日志/笔记各自一套。 */
+    #toolbar .w-e-select-list {
+      width: 148px !important;
+      min-width: 148px !important;
+      max-height: 420px !important;
+      padding: 6px !important;
+      border-radius: 10px !important;
+      overflow-y: auto;
+    }
+    #toolbar .w-e-select-list ul { padding: 0 !important; margin: 0 !important; }
+    #toolbar .w-e-select-list ul li {
+      min-height: 34px;
+      padding: 0 12px !important;
+      border-radius: 8px;
+      color: var(--h-ink) !important;
+      font-size: 16px;
+      line-height: 34px;
+      transition: background-color 120ms ease, box-shadow 120ms ease;
+    }
+    #toolbar .w-e-select-list ul li.selected {
+      background: var(--h-accent) !important;
+      color: #fff !important;
+    }
+    #toolbar .w-e-select-list ul li:hover {
+      background: var(--h-selection) !important;
+      box-shadow: 0 1px 3px rgba(31, 35, 41, 0.10);
+    }
+    #toolbar .w-e-select-list ul li.selected:hover {
+      background: var(--h-accent) !important;
+    }
+    #toolbar .w-e-select-list::-webkit-scrollbar { width: 8px; }
+    #toolbar .w-e-select-list::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--h-muted) 45%, transparent);
+      border-radius: 8px;
+    }
     .w-e-text-container img { max-width: 100%; height: auto; border-radius: 8px; }
     .w-e-text-container table { border-collapse: collapse; width: 100%; margin: 12px 0; }
     .w-e-text-container td, .w-e-text-container th { border: 1px solid var(--h-border); padding: 8px 12px; }
@@ -182,19 +235,13 @@
       'use strict';
 
       const toolbarKeys = [
-        'headerSelect', 'fontSize', 'bold', 'italic', 'underline', 'through', 'code', '|',
+        'headerSelect', 'bold', 'italic', 'underline', 'through', 'code', '|',
         'color', 'bgColor', '|',
         'insertLink', 'insertImage', '|',
         'bulletedList', 'numberedList', '|',
         'todo', 'blockquote', 'codeBlock', 'divider', 'insertTable', 'clearStyle', '|',
         'undo', 'redo'
       ];
-      const fontSizeOptions = new Set([10, 11, 12, 14, 16, 18, 20, 22, 26, 28, 36, 48, 56, 72]);
-      const fontSizeList = Array.from(
-        { length: 72 - 10 + 1 },
-        (_, index) => `${10 + index}px`
-      );
-
       let editor = null;
       let toolbar = null;
       let customCaret = null;
@@ -209,7 +256,9 @@
         loading: false
       };
       let saveTimer = null;
+      let draftTimer = null;
       let autoSaveIntervalMs = 10000;
+      const draftDelayMs = 700;
       // 当前会话中已加载笔记的 Slate 节点快照，切回已访问笔记时避免重新解析 HTML
       const snapshotCache = new Map();
       const snapshotCacheLimit = 16;
@@ -268,6 +317,38 @@
         }
       }
 
+      function stopDraftTimer() {
+        if (draftTimer) {
+          clearTimeout(draftTimer);
+          draftTimer = null;
+        }
+      }
+
+      // 草稿只保存编辑器节点，不更新主正文。它用于异常退出恢复，
+      // 让数据丢失窗口从自动保存间隔缩短到约 700ms。
+      function scheduleDraftSnapshot() {
+        stopDraftTimer();
+        draftTimer = setTimeout(() => {
+          draftTimer = null;
+          if (state.loading || !state.noteId || !state.dirty || !editor) return;
+          try {
+            const snapshot = JSON.stringify(editor.children);
+            if (!snapshot || new Blob([snapshot]).size > 4 * 1024 * 1024) return;
+            post({
+              type: 'draftSnapshot',
+              noteId: state.noteId,
+              sessionId: state.sessionId,
+              revision: state.revision,
+              seq: state.seq,
+              fingerprint: state.fingerprint,
+              snapshot
+            });
+          } catch (error) {
+            console.error('draft snapshot failed', error);
+          }
+        }, draftDelayMs);
+      }
+
       function scheduleSnapshot() {
         if (saveTimer) return;
         saveTimer = setInterval(() => {
@@ -301,6 +382,51 @@
         state.dirty = true;
         state.seq += 1;
         scheduleSnapshot();
+        scheduleDraftSnapshot();
+      }
+
+      // 与飞书保持一致：常用内联格式走系统级快捷键，命令和工具栏共用同一个 wangEditor 菜单。
+      // 通过触发工具栏按钮而不是复制一套 Slate 变更逻辑，保证选区、撤销栈和保存状态一致。
+      function installEditorShortcuts() {
+        const root = document.querySelector('[data-slate-editor]');
+        if (!root || root.dataset.helloShortcutsWired === '1') return;
+        root.dataset.helloShortcutsWired = '1';
+        const shortcuts = {
+          bold: { key: 'b', label: '加粗', display: '⌘B' },
+          italic: { key: 'i', label: '倾斜', display: '⌘I' },
+          underline: { key: 'u', label: '下划线', display: '⌘U' },
+          through: { key: 'x', shift: true, label: '删除线', display: '⌘⇧X' }
+        };
+
+        const findButton = (menuKey) => {
+          const menu = document.querySelector(`#toolbar [data-menu-key="${menuKey}"]`);
+          if (!menu) return null;
+          return menu.matches('button') ? menu : menu.querySelector('button');
+        };
+
+        const annotate = () => {
+          Object.entries(shortcuts).forEach(([menuKey, shortcut]) => {
+            const button = findButton(menuKey);
+            if (!button) return;
+            button.setAttribute('aria-keyshortcuts', shortcut.display);
+            const title = button.getAttribute('title') || shortcut.label;
+            if (!title.includes(shortcut.display)) button.setAttribute('title', `${shortcut.label}（${shortcut.display}）`);
+          });
+        };
+        requestAnimationFrame(annotate);
+
+        root.addEventListener('keydown', (event) => {
+          if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+          const pressed = String(event.key || '').toLowerCase();
+          const shortcut = Object.values(shortcuts).find((item) => item.key === pressed && Boolean(item.shift) === event.shiftKey);
+          if (!shortcut) return;
+          const menuKey = Object.keys(shortcuts).find((key) => shortcuts[key] === shortcut);
+          const button = findButton(menuKey);
+          if (!button || button.disabled) return;
+          event.preventDefault();
+          event.stopPropagation();
+          button.click();
+        });
       }
 
       function applyTheme(theme) {
@@ -528,52 +654,6 @@
         bar.dataset.helloImageWired = '1';
       }
 
-      function normalizeDefaultFontLabel(root) {
-        if (!root) return;
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let node = walker.nextNode();
-        while (node) {
-          if (node.nodeValue && node.nodeValue.includes('默认字号')) {
-            node.nodeValue = node.nodeValue.replaceAll('默认字号', '默认');
-          }
-          node = walker.nextNode();
-        }
-      }
-
-      function enhanceFontSizeList(item) {
-        const list = item?.querySelector('.w-e-select-list');
-        const ul = list?.querySelector('ul');
-        if (!list || !ul) return;
-        normalizeDefaultFontLabel(ul.querySelector('li[data-value=""]'));
-
-        ul.querySelectorAll('li[data-value]').forEach((li) => {
-          const value = li.getAttribute('data-value') || '';
-          const size = Number.parseInt(value, 10);
-          if (value && !fontSizeOptions.has(size)) li.style.display = 'none';
-        });
-      }
-
-      function wireFontSizeMenu(attempt = 0) {
-        const bar = document.querySelector('#toolbar .w-e-toolbar');
-        const button = bar?.querySelector('[data-menu-key="fontSize"]');
-        const item = button?.closest('.w-e-bar-item');
-        if (!bar || !button || !item) {
-          if (attempt < 20) requestAnimationFrame(() => wireFontSizeMenu(attempt + 1));
-          return;
-        }
-        normalizeDefaultFontLabel(button);
-        enhanceFontSizeList(item);
-        if (item.dataset.helloFontSizeWired !== '1') {
-          item.dataset.helloFontSizeWired = '1';
-          button.addEventListener('click', () => requestAnimationFrame(() => enhanceFontSizeList(item)));
-          const observer = new MutationObserver(() => {
-            normalizeDefaultFontLabel(button);
-            enhanceFontSizeList(item);
-          });
-          observer.observe(item, { childList: true, subtree: true, characterData: true });
-        }
-      }
-
       const findState = { query: '', activeIndex: -1 };
 
       function findTextNodes() {
@@ -718,9 +798,6 @@
           config: {
             placeholder: '开始记录你的想法…',
             hoverbarKeys: { text: { menuKeys: [] } },
-            MENU_CONF: {
-              fontSize: { fontSizeList }
-            },
             onChange: () => handleChange()
           },
           mode: 'default'
@@ -732,9 +809,9 @@
           mode: 'default'
         });
         installCustomCaret();
+        installEditorShortcuts();
         // wangEditor 会在下一帧完成工具条 DOM，等原生菜单按钮生成后再接管点击。
         requestAnimationFrame(wireNativeImageButton);
-        requestAnimationFrame(wireFontSizeMenu);
 
         document.addEventListener('paste', (event) => {
           const items = Array.from(event.clipboardData?.items || []);
@@ -774,6 +851,7 @@
           load(payload) {
             state.loading = true;
             stopSaveTimer();
+            stopDraftTimer();
             cancelSnapshotCache();
             if (payload.autoSaveInterval) {
               const ms = Number(payload.autoSaveInterval) * 1000;
@@ -801,12 +879,27 @@
               cached.fingerprint === state.fingerprint
             );
             let restoredFromNative = false;
-            if (cachedIsValid) {
+            let restoredDraft = false;
+            if (payload.draftSnapshot && typeof payload.draftSnapshot === 'string') {
+              try {
+                const restoreStartedAt = performance.now();
+                applyCachedSnapshot(payload.draftSnapshot);
+                state.seq = Math.max(1, Number(payload.draftSeq) || 1);
+                state.savedSeq = 0;
+                state.dirty = true;
+                loadMetrics.restoreMs = +(performance.now() - restoreStartedAt).toFixed(2);
+                loadMetrics.source = 'draft';
+                restoredDraft = true;
+              } catch (error) {
+                console.error('restore draft failed', error);
+              }
+            }
+            if (!restoredDraft && cachedIsValid) {
               const restoreStartedAt = performance.now();
               applyCachedSnapshot(cached.raw);
               loadMetrics.restoreMs = +(performance.now() - restoreStartedAt).toFixed(2);
               loadMetrics.source = 'memorySnapshot';
-            } else if (payload.snapshot && typeof payload.snapshot === 'string') {
+            } else if (!restoredDraft && payload.snapshot && typeof payload.snapshot === 'string') {
               try {
                 const restoreStartedAt = performance.now();
                 applyCachedSnapshot(payload.snapshot);
@@ -820,7 +913,7 @@
                 return;
               }
             }
-            if (!restoredFromNative && !cachedIsValid) {
+            if (!restoredDraft && !restoredFromNative && !cachedIsValid) {
               if (rawHtml === null) {
                 post({ type: 'snapshotFallback', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision });
                 return;
@@ -842,14 +935,21 @@
               state.dirty = true;
               scheduleSnapshot();
             }
+            if (restoredDraft) {
+              // 草稿恢复后自动重新进入主正文保存队列，避免只恢复到内存而不落库。
+              scheduleSnapshot();
+            }
             // 延迟后发送 loaded，避免 setHtml 触发 change
             setTimeout(() => {
-              post({ type: 'loaded', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision, metrics: loadMetrics });
+              post({ type: 'loaded', noteId: state.noteId, sessionId: state.sessionId, revision: state.revision, draftRestored: restoredDraft, metrics: loadMetrics });
             }, 30);
           },
           flush() {
             stopSaveTimer();
-            if (!state.noteId) return null;
+            // 已经收到保存确认时，不再调用 getHtml() 生成整篇正文。
+            // 笔记切换、页面退出和备份都会经过 flush；这里可以避免每次
+            // 操作都把大文档完整序列化并通过 WKWebView 桥接到 Swift。
+            if (!state.noteId || !state.dirty) return null;
             return {
               noteId: state.noteId,
               sessionId: state.sessionId,
@@ -868,6 +968,7 @@
               if (state.seq <= state.savedSeq) {
                 state.dirty = false;
                 stopSaveTimer();
+                stopDraftTimer();
                 scheduleSnapshotCache(state.noteId, state.revision, state.fingerprint, true, 250);
               }
             }

@@ -15,11 +15,6 @@ private enum LogGroupingMode: String, CaseIterable, Identifiable {
     }
 }
 
-private enum HelloFontSize {
-    // 与笔记编辑器共用一组高频字号，避免菜单过长，也避免用户输入造成布局和选区问题。
-    static let options = [10, 11, 12, 14, 16, 18, 20, 22, 26, 28, 36, 48, 56, 72]
-}
-
 struct LogsView: View {
     @EnvironmentObject var model: AppModel
     @State private var plainContent = ""
@@ -32,7 +27,7 @@ struct LogsView: View {
     @State private var revision = 0
     @State private var loadedDate = ""
     @State private var isLoading = false
-    @State private var saveStatus = "输入后自动保存"
+    @State private var saveStatus = "写下后自动保存"
     @State private var saveState = "idle"
     @State private var saveTask: Task<Void, Never>?
     @State private var typingStatusTask: Task<Void, Never>?
@@ -56,7 +51,6 @@ struct LogsView: View {
     @State private var logFindResult = FindReplaceResult.empty
     @State private var logShowsReplace = false
     @State private var lastLogFindQuery = ""
-    @State private var logFontSizeLabel = "默认"
 
     private let logMonthPreviewLimit = 8
 
@@ -149,7 +143,7 @@ struct LogsView: View {
                 }
             }
         }
-        .alert("日志已更新", isPresented: Binding(get: { conflictRevision != nil }, set: { if !$0 { conflictRevision = nil } })) {
+        .alert("小记已更新", isPresented: Binding(get: { conflictRevision != nil }, set: { if !$0 { conflictRevision = nil } })) {
             Button("重新载入") {
                 conflictRevision = nil
                 Task { await load(date: selectedDate) }
@@ -158,20 +152,20 @@ struct LogsView: View {
                 conflictRevision = nil
             }
         } message: {
-            Text("这条日志已在其他窗口更新。可重新载入最新内容，或保留当前草稿。")
+            Text("这条小记已在其他窗口更新。可重新载入最新内容，或保留当前草稿。")
         }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
             HelloPageHeader(
-                title: "历史日志",
-                subtitle: normalizedSearch.isEmpty ? "共 \(model.logs.count) 篇" : "找到 \(filteredLogs.count) 篇"
+                title: "小记",
+                subtitle: normalizedSearch.isEmpty ? "共 \(model.logs.count) 条" : "找到 \(filteredLogs.count) 条"
             ) {
                 Button {
                     Task { await requestDateChange(to: DateHelper.todayKey()) }
                 } label: {
-                    Text("今天")
+                    Label("写今天", systemImage: "pencil")
                         .font(.system(size: 12.5, weight: .medium))
                 }
                 .buttonStyle(.plain).helloPointer()
@@ -182,7 +176,7 @@ struct LogsView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12.5))
                     .foregroundStyle(helloSecondary)
-                TextField("搜索日志内容或日期…", text: $logSearchText)
+                TextField("搜索小记内容或日期…", text: $logSearchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13))
                     .focused($searchFocused)
@@ -224,10 +218,10 @@ struct LogsView: View {
 
             if model.logs.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("每天一点记录，留住工作的脉络。")
+                    Text("想到什么，先记下来。")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(helloText)
-                    Text("写下今天的第一笔，之后再慢慢回看。")
+                    Text("不用写完整，留下一笔就很好。")
                         .font(.system(size: 12.5))
                         .foregroundStyle(helloSecondary)
                 }
@@ -239,7 +233,7 @@ struct LogsView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 24, weight: .light))
                         .foregroundStyle(helloSecondary.opacity(0.65))
-                    Text("没有匹配的日志")
+                    Text("没有找到匹配的小记")
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(helloText)
                     Text("试试其他关键词或日期")
@@ -272,7 +266,7 @@ struct LogsView: View {
                                         Button {
                                             toggleFullGroup(section.key)
                                         } label: {
-                                            Text(isFull ? "收起" : "展开其余 \(section.logs.count - logMonthPreviewLimit) 篇")
+                                            Text(isFull ? "收起" : "展开其余 \(section.logs.count - logMonthPreviewLimit) 条")
                                                 .font(.system(size: 12, weight: .medium))
                                                 .foregroundStyle(helloAccent)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -319,7 +313,7 @@ struct LogsView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                 Spacer()
-                Text("\(section.logs.count) 篇")
+                Text("\(section.logs.count) 条")
                     .font(.system(size: 11.5))
                     .foregroundStyle(helloSecondary.opacity(0.85))
             }
@@ -577,11 +571,10 @@ struct LogsView: View {
 
     private var formatToolbar: some View {
         HStack(spacing: 3) {
-            fontSizeMenu
-            formatButton(icon: "bold", help: "加粗") { richController.toggleBold() }
-            formatButton(icon: "italic", help: "斜体") { richController.toggleItalic() }
-            formatButton(icon: "underline", help: "下划线") { richController.toggleUnderline() }
-            formatButton(icon: "strikethrough", help: "删除线") { richController.toggleStrikethrough() }
+            formatButton(icon: "bold", help: "加粗（⌘B）") { richController.toggleBold() }
+            formatButton(icon: "italic", help: "倾斜（⌘I）") { richController.toggleItalic() }
+            formatButton(icon: "underline", help: "下划线（⌘U）") { richController.toggleUnderline() }
+            formatButton(icon: "strikethrough", help: "删除线（⌘⇧X）") { richController.toggleStrikethrough() }
             formatButton(icon: "chevron.left.forwardslash.chevron.right", help: "行内代码") { richController.toggleInlineCode() }
             Divider().frame(height: 16).padding(.horizontal, 3)
             formatButton(icon: "text.alignleft", help: "左对齐") { richController.setAlignment(.left) }
@@ -596,37 +589,8 @@ struct LogsView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 7)
+        .padding(.vertical, 4)
         .background(helloSurface)
-    }
-
-    private var fontSizeMenu: some View {
-        Menu {
-            ForEach(HelloFontSize.options, id: \.self) { size in
-                Button("\(size)px") {
-                    applyLogFontSize(size)
-                }
-            }
-        } label: {
-            Text(logFontSizeLabel)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(helloSecondary)
-                .padding(.horizontal, 8)
-                .frame(height: 26)
-                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .helloPointer()
-        .help("调整字号")
-        .disabled(isLoading)
-    }
-
-    private func applyLogFontSize(_ size: Int) {
-        guard HelloFontSize.options.contains(size) else { return }
-        richController.setFontSize(CGFloat(size))
-        logFontSizeLabel = "\(size)px"
-        richController.focus()
     }
 
     private func formatButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
@@ -637,8 +601,8 @@ struct LogsView: View {
             Image(systemName: icon)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(helloSecondary)
-                .frame(width: 27, height: 26)
-                .background(helloCanvas, in: RoundedRectangle(cornerRadius: 7))
+                .frame(width: 30, height: 30)
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain).helloPointer()
         .help(help)
@@ -719,7 +683,7 @@ struct LogsView: View {
 
     /// 自动保存提示文案，跟随设置中的间隔
     private var autoSaveHint: String {
-        "输入后 \(AppModel.autoSaveIntervalLabel(model.autoSaveInterval))自动保存"
+        "写下后 \(AppModel.autoSaveIntervalLabel(model.autoSaveInterval))自动保存"
     }
 
     private func load(date: String) async {
@@ -729,7 +693,6 @@ struct LogsView: View {
         statsBox.task?.cancel()
         statsBox.task = nil
         isLoading = true
-        logFontSizeLabel = "默认"
         loadedDate = date
         do {
             let record = try await model.repository.log(date: date)

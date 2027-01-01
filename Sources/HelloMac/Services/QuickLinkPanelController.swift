@@ -159,7 +159,7 @@ final class QuickLinkPanelModel: ObservableObject {
                         id: "log-\(log.date)",
                         kind: .log,
                         title: DateHelper.displayDate(log.date),
-                        subtitle: snippet.isEmpty ? "工作日志" : String(snippet.prefix(48)),
+                        subtitle: snippet.isEmpty ? "工作小记" : String(snippet.prefix(48)),
                         symbol: "text.book.closed",
                         action: .openLog(log.date)
                     )
@@ -294,7 +294,7 @@ struct QuickLinkPanelView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16))
                     .foregroundStyle(helloSecondary)
-                TextField("搜索日志、待办、笔记、网站…", text: $model.query)
+                TextField("搜索小记、待办、笔记、网站…", text: $model.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 20))
                     .focused($searchFocused)
@@ -328,7 +328,7 @@ struct QuickLinkPanelView: View {
                     Text(model.query.isEmpty ? "没有已启用的网页快开" : "没有找到匹配结果")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(helloText)
-                    Text(model.query.isEmpty ? "在「快速打开」页面添加并启用网站。" : "试试搜索日志、待办、笔记或网站名称。")
+                    Text(model.query.isEmpty ? "在「快速打开」页面添加并启用网站。" : "试试搜索小记、待办、笔记或网站名称。")
                         .font(.system(size: 12))
                         .foregroundStyle(helloSecondary)
                 }
@@ -464,7 +464,7 @@ struct QuickLinkPanelView: View {
         let color: Color
         switch result.kind {
         case .log:
-            kindLabel = "日志"; color = .orange
+            kindLabel = "小记"; color = .orange
         case .todo:
             kindLabel = "待办"; color = helloAccent
         default:

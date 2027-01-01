@@ -239,7 +239,7 @@ struct CalendarView: View {
             .padding(.bottom, 8)
 
             HStack(spacing: 12) {
-                legendItem(color: Color.gray.opacity(0.75), title: "日志")
+                legendItem(color: Color.gray.opacity(0.75), title: "小记")
                 legendItem(color: helloAccent, title: "待办")
                 legendItem(color: eventColor, title: "日程")
                 Spacer()
@@ -330,7 +330,7 @@ struct CalendarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).helloPointer()
-        .accessibilityLabel("\(cell.key)，\(isSelected ? "已选中" : (isToday ? "今天" : "")) \(hasLog ? "有日志" : "") \(hasTodo ? "有待办" : "") \(hasEvent ? "有日程" : "")")
+        .accessibilityLabel("\(cell.key)，\(isSelected ? "已选中" : (isToday ? "今天" : "")) \(hasLog ? "有小记" : "") \(hasTodo ? "有待办" : "") \(hasEvent ? "有日程" : "")")
     }
 
     /// 日期格内的数量徽标：彩色圆点区分待办/日程，只显示数字
@@ -395,7 +395,7 @@ struct CalendarView: View {
                                     .font(.system(size: 15))
                                     .foregroundStyle(helloSecondary)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("工作日志").font(.system(size: 14, weight: .semibold))
+                                    Text("工作小记").font(.system(size: 14, weight: .semibold))
                                     Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(80))
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(helloSecondary)

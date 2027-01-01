@@ -3,13 +3,19 @@ import SwiftUI
 
 /// 工作日志轻量富文本样式与排版常量
 enum LogRichTextStyle {
-    /// 与工作笔记正文一致：16pt 字号、约 1.75 倍行高（18 + 10 = 28）
+    /// 与工作笔记正文一致：macOS 苹方/系统正文、16pt 字号、约 1.75 倍行高（18 + 10 = 28）。
     static let fontSize: CGFloat = 16
     static let lineSpacing: CGFloat = 10
     static let textInset = NSSize(width: 28, height: 22)
 
+    /// 飞书在 macOS 上使用苹方。优先显式使用苹方，旧系统或字体缺失时回退到系统正文，
+    /// 避免日志和 WKWebView 笔记因为字体解析路径不同而出现粗细差异。
+    static func regularFont(size: CGFloat) -> NSFont {
+        NSFont(name: "PingFangSC-Regular", size: size) ?? NSFont.systemFont(ofSize: size)
+    }
+
     static func baseFont() -> NSFont {
-        NSFont.systemFont(ofSize: fontSize)
+        regularFont(size: fontSize)
     }
 
     static func monoFont(size: CGFloat, bold: Bool = false, italic: Bool = false) -> NSFont {
@@ -54,7 +60,7 @@ enum LogRichTextStyle {
             if isMono {
                 font = monoFont(size: size, bold: isBold, italic: isItalic)
             } else {
-                var system = NSFont.systemFont(ofSize: size)
+                var system = regularFont(size: size)
                 if isBold { system = manager.convert(system, toHaveTrait: .boldFontMask) }
                 if isItalic { system = manager.convert(system, toHaveTrait: .italicFontMask) }
                 font = system
@@ -222,44 +228,6 @@ final class LogRichTextController {
         toggleFontTrait(.boldFontMask)
     }
 
-    /// 设置当前选区或后续输入的字号，保留加粗、斜体和等宽字体属性。
-    func setFontSize(_ size: CGFloat) {
-        guard size >= 10, size <= 72, let textView, let storage = textView.textStorage else { return }
-        let range = textView.selectedRange()
-        if range.length == 0 {
-            var attrs = textView.typingAttributes
-            let font = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
-            attrs[.font] = resizedFont(font, to: size)
-            attrs[.foregroundColor] = NSColor.labelColor
-            textView.typingAttributes = attrs
-            return
-        }
-        guard tvCanChange(textView, range: range) else { return }
-        storage.beginEditing()
-        storage.enumerateAttributes(in: range, options: []) { attrs, subRange, _ in
-            let font = (attrs[.font] as? NSFont) ?? LogRichTextStyle.baseFont()
-            storage.addAttribute(.font, value: resizedFont(font, to: size), range: subRange)
-            storage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: subRange)
-        }
-        storage.endEditing()
-        textView.didChangeText()
-    }
-
-    private func resizedFont(_ font: NSFont, to size: CGFloat) -> NSFont {
-        let manager = NSFontManager.shared
-        let traits = manager.traits(of: font)
-        let isBold = traits.contains(.boldFontMask)
-        let isItalic = traits.contains(.italicFontMask)
-        let isMono = font.fontDescriptor.symbolicTraits.contains(.monoSpace)
-        if isMono {
-            return LogRichTextStyle.monoFont(size: size, bold: isBold, italic: isItalic)
-        }
-        var result = NSFont.systemFont(ofSize: size)
-        if isBold { result = manager.convert(result, toHaveTrait: .boldFontMask) }
-        if isItalic { result = manager.convert(result, toHaveTrait: .italicFontMask) }
-        return result
-    }
-
     func toggleItalic() {
         toggleFontTrait(.italicFontMask)
     }
@@ -381,7 +349,7 @@ final class LogRichTextController {
         if toMonospace {
             return LogRichTextStyle.monoFont(size: LogRichTextStyle.fontSize, bold: isBold, italic: isItalic)
         }
-        var next = NSFont.systemFont(ofSize: size)
+        var next = LogRichTextStyle.regularFont(size: size)
         if isBold { next = manager.convert(next, toHaveTrait: .boldFontMask) }
         if isItalic { next = manager.convert(next, toHaveTrait: .italicFontMask) }
         return next
@@ -530,6 +498,12 @@ final class LogRichTextController {
 /// 日志专用 NSTextView：回车时自动延续项目/编号/待办/引用列表
 final class LogTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
+    var onShortcut: ((NSEvent) -> Bool)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if onShortcut?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 
     /// 与工作笔记一致：18pt 高、2pt 宽（2x 截图为 36px × 4px），空日志和输入后尺寸一致。
     /// 直接绘制，避免系统的插入点绘制把高度撑回行高（28pt）。
@@ -757,6 +731,25 @@ struct LogRichTextEditor: NSViewRepresentable {
         context.coordinator.onFocusChange = onFocusChange
         textView.onFocusChange = { focused in
             context.coordinator.onFocusChange?(focused)
+        }
+        textView.onShortcut = { [weak controller] event in
+            guard let controller else { return false }
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard flags.contains(.command), !flags.contains(.option), !flags.contains(.control) else { return false }
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            switch (key, flags.contains(.shift)) {
+            case ("b", false):
+                controller.toggleBold()
+            case ("i", false):
+                controller.toggleItalic()
+            case ("u", false):
+                controller.toggleUnderline()
+            case ("x", true):
+                controller.toggleStrikethrough()
+            default:
+                return false
+            }
+            return true
         }
         controller.textView = textView
         return scroll

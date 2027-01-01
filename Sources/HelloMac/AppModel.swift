@@ -14,7 +14,7 @@ enum AppPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .logs: return "工作日志"
+        case .logs: return "工作小记"
         case .calendar: return "日历"
         case .notes: return "工作笔记"
         case .todos: return "待办"
@@ -526,6 +526,7 @@ final class AppModel: ObservableObject {
             }
             let manifest = try await BackupService.restoreBackup(repository: repository, from: folder)
             await NoteSnapshotStore.shared.removeAll()
+            await NoteDraftStore.shared.removeAll()
             resetEditorCaches?()
             await reloadSettings()
             await reloadAllData()

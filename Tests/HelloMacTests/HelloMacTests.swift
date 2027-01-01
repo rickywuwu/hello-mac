@@ -37,6 +37,46 @@ final class HelloMacTests: XCTestCase {
         XCTAssertFalse(text.contains("快速操作"))
     }
 
+    func testNoteDraftStoreBindsDraftToRevisionAndFingerprint() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("hello-draft-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = NoteDraftStore(directoryURL: root.appendingPathComponent("drafts", isDirectory: true))
+        let snapshot = "{\"type\":\"paragraph\",\"children\":[{\"text\":\"未保存\"}]}"
+        let fingerprint = NoteSnapshotStore.fingerprint("<p>基础正文</p>")
+
+        await store.save(
+            noteId: "note-draft",
+            sessionId: "session-1",
+            revision: 4,
+            seq: 7,
+            baseFingerprint: fingerprint,
+            snapshot: snapshot
+        )
+        let loaded = await store.load(noteId: "note-draft", revision: 4, baseFingerprint: fingerprint)
+        XCTAssertEqual(loaded?.snapshot, snapshot)
+        XCTAssertEqual(loaded?.seq, 7)
+        let staleRevision = await store.load(noteId: "note-draft", revision: 3, baseFingerprint: fingerprint)
+        XCTAssertNil(staleRevision)
+        let changedBase = await store.load(noteId: "note-draft", revision: 4, baseFingerprint: NoteSnapshotStore.fingerprint("<p>已更新</p>"))
+        XCTAssertNil(changedBase)
+
+        await store.save(
+            noteId: "note-draft",
+            sessionId: "session-1",
+            revision: 4,
+            seq: 9,
+            baseFingerprint: fingerprint,
+            snapshot: snapshot + "-new"
+        )
+        await store.remove(noteId: "note-draft", throughSeq: 7)
+        let newerDraft = await store.load(noteId: "note-draft", revision: 4, baseFingerprint: fingerprint)
+        XCTAssertNotNil(newerDraft)
+
+        await store.remove(noteId: "note-draft")
+        let removed = await store.load(noteId: "note-draft", revision: 4, baseFingerprint: fingerprint)
+        XCTAssertNil(removed)
+    }
+
     func testUtilitiesAndHTMLMarkdown() {
         XCTAssertEqual(DateHelper.addDays(1, to: "2026-12-31"), "2027-01-01")
         XCTAssertEqual(DateHelper.daysBetween("2026-12-28", "2027-01-02"), 5)

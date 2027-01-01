@@ -48,6 +48,10 @@ final class NotesViewModel: ObservableObject {
             self?.saveStatus = "已打开"
             self?.saveState = "saved"
         }
+        editor.onDraftRestored = { [weak self] _ in
+            self?.saveStatus = "已恢复未保存草稿"
+            self?.saveState = "saving"
+        }
         editor.onBridgeError = { [weak self] message in
             self?.errorMessage = message
         }
@@ -125,6 +129,23 @@ final class NotesViewModel: ObservableObject {
     private func clearDetailCache() {
         detailCache.removeAll()
         detailCacheOrder.removeAll()
+    }
+
+    private func editorRestorePayload(for detail: NoteDetail) async -> (snapshot: String?, draft: NoteDraft?) {
+        let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
+        if let draft = await NoteDraftStore.shared.load(
+            noteId: detail.summary.id,
+            revision: detail.summary.revision,
+            baseFingerprint: fingerprint
+        ) {
+            return (nil, draft)
+        }
+        let snapshot = await NoteSnapshotStore.shared.load(
+            noteId: detail.summary.id,
+            revision: detail.summary.revision,
+            fingerprint: fingerprint
+        )
+        return (snapshot, nil)
     }
 
     func applyTheme() {
@@ -272,8 +293,7 @@ final class NotesViewModel: ObservableObject {
                 detail = loaded
             }
             guard generation == selectionGeneration else { return }
-            let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
-            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision, fingerprint: fingerprint)
+            let restore = await editorRestorePayload(for: detail)
             guard generation == selectionGeneration else { return }
             storeDetail(detail)
             selectedNote = detail
@@ -288,10 +308,10 @@ final class NotesViewModel: ObservableObject {
                 module: "笔记",
                 action: "打开",
                 durationMs: durationMs,
-                detail: "note=\(String(detail.summary.id.prefix(8))) cache=\(cached != nil ? "yes" : "no") snapshot=\(snapshot != nil ? "yes" : "no")",
+                detail: "note=\(String(detail.summary.id.prefix(8))) cache=\(cached != nil ? "yes" : "no") snapshot=\(restore.snapshot != nil ? "yes" : "no") draft=\(restore.draft != nil ? "yes" : "no")",
                 thresholdMs: 150
             )
-            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: snapshot)
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: restore.snapshot, draft: restore.draft)
         } catch {
             guard generation == selectionGeneration else { return }
             OperationLog.shared.record(module: "笔记", action: "打开", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription, detail: "note=\(String(summary.id.prefix(8)))")
@@ -322,13 +342,17 @@ final class NotesViewModel: ObservableObject {
                 storeDetail(detail)
             }
             if selectedNote?.summary.id == id { return }
+            let shouldRefreshList = !query.isEmpty || folderFilter != .all || selectedTagId != nil
             query = ""
             folderFilter = .all
             selectedTagId = nil
-            await refreshNotes()
+            // 快速打开通常已经处于“全部笔记、无搜索”的列表状态，
+            // 不再为同一份列表重复执行 count + list 两次查询。
+            if shouldRefreshList {
+                await refreshNotes()
+            }
             guard generation == selectionGeneration else { return }
-            let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
-            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision, fingerprint: fingerprint)
+            let restore = await editorRestorePayload(for: detail)
             guard generation == selectionGeneration else { return }
             selectedNote = detail
             title = detail.summary.title
@@ -337,7 +361,7 @@ final class NotesViewModel: ObservableObject {
             conflictMessage = nil
             saveStatus = "已打开"
             saveState = "saved"
-            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: snapshot)
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: restore.snapshot, draft: restore.draft)
         } catch {
             guard generation == selectionGeneration else { return }
             OperationLog.shared.record(module: "笔记", action: "定位打开", error: error.localizedDescription, detail: "note=\(String(id.prefix(8)))")
@@ -370,6 +394,7 @@ final class NotesViewModel: ObservableObject {
             try await model.deleteNote(id)
             removeCachedDetail(id)
             await NoteSnapshotStore.shared.remove(noteId: id)
+            await NoteDraftStore.shared.remove(noteId: id)
             selectedNote = nil
             editor.unload()
             title = ""
@@ -518,13 +543,12 @@ final class NotesViewModel: ObservableObject {
         selectedNote = nil
         if let detail = try? await model.repository.getNote(id: id) {
             storeDetail(detail)
-            let fingerprint = NoteSnapshotStore.fingerprint(detail.html)
-            let snapshot = await NoteSnapshotStore.shared.load(noteId: detail.summary.id, revision: detail.summary.revision, fingerprint: fingerprint)
+            let restore = await editorRestorePayload(for: detail)
             selectedNote = detail
             title = detail.summary.title
             selectedFolderId = detail.summary.folderId
             selectedTagIds = Set(detail.summary.tags.map(\.id))
-            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: snapshot)
+            editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: restore.snapshot, draft: restore.draft)
             saveStatus = "已重新载入"
             saveState = "saved"
         }
