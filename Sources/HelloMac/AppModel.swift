@@ -4,8 +4,8 @@ import HelloMacCore
 import SwiftUI
 
 enum AppPage: String, CaseIterable, Identifiable {
-    case logs
     case calendar
+    case logs
     case notes
     case todos
     case quickLinks
@@ -14,11 +14,11 @@ enum AppPage: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .logs: return "工作小记"
+        case .logs: return "小记"
         case .calendar: return "日历"
-        case .notes: return "工作笔记"
+        case .notes: return "笔记"
         case .todos: return "待办"
-        case .quickLinks: return "快速打开"
+        case .quickLinks: return "网页快开"
         }
     }
 
@@ -39,7 +39,7 @@ final class AppModel: ObservableObject {
     let database: Database
     let repository: Repository
 
-    @Published var page: AppPage = .logs
+    @Published var page: AppPage = .calendar
     @Published var themeMode: String = "system"
     @Published var displayName: String = ""
     @Published var quickLinkHotkey: String = QuickLinkModifierOption.default.rawValue

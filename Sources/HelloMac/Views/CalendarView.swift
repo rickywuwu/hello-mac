@@ -70,9 +70,11 @@ struct CalendarView: View {
 
     private var baseLayout: some View {
         return GeometryReader { geo in
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 calendarPane(map: occurrenceMap)
                     .frame(width: min(max(geo.size.width * 0.40, 420), 560))
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(helloSurface)
                 dayPane(map: occurrenceMap)
             }
         }
@@ -94,7 +96,11 @@ struct CalendarView: View {
     private var lifecycleView: some View {
         baseLayout
             .onAppear {
-                applyPendingCalendarDate()
+                if model.pendingCalendarDate == nil {
+                    selectDate(DateHelper.todayKey())
+                } else {
+                    applyPendingCalendarDate()
+                }
                 if let target = ProcessInfo.processInfo.environment["HELLO_OPEN_CALENDAR_EDITOR"] {
                     if target == "newTodo" { sheetTarget = .newTodo(selectedDate) }
                     if target == "newEvent" { sheetTarget = .newEvent(selectedDate) }
@@ -125,6 +131,14 @@ struct CalendarView: View {
             year = Int(components[0]) ?? year
             month = Int(components[1]) ?? month
         }
+    }
+
+    private func selectDate(_ key: String) {
+        selectedDate = key
+        let components = key.split(separator: "-")
+        guard components.count == 3 else { return }
+        year = Int(components[0]) ?? year
+        month = Int(components[1]) ?? month
     }
 
     private var sheetView: some View {
@@ -393,7 +407,7 @@ struct CalendarView: View {
                                     .font(.system(size: 15))
                                     .foregroundStyle(helloSecondary)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("工作小记").font(.system(size: 14, weight: .semibold))
+                                    Text("小记").font(.system(size: 14, weight: .semibold))
                                     Text(log.content.replacingOccurrences(of: "\n", with: " ").prefix(80))
                                         .font(.system(size: 12.5))
                                         .foregroundStyle(helloSecondary)

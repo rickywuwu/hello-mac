@@ -157,7 +157,7 @@ struct NotesView: View {
 
     private func sidebar(width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HelloPageHeader(title: "工作笔记") {
+            HelloPageHeader(title: "笔记") {
                 Button {
                     Task { await vm.createNote() }
                 } label: {
@@ -439,7 +439,7 @@ struct NotesView: View {
                         Spacer()
                         Text(vm.saveStatus)
                             .font(.system(size: 12.5))
-                            .foregroundStyle(vm.saveState == "error" ? .red : helloSecondary)
+                            .foregroundStyle(vm.saveState == .error ? .red : helloSecondary)
 
                         Button {
                             showFindReplace = true

@@ -55,10 +55,12 @@ final class AssetSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 @MainActor
-final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler {
+final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, WKScriptMessageHandler, HelloEditorCommandSink {
     let webView: WKWebView
     private let repository: Repository
     private(set) var currentNoteId: String?
+    private(set) var currentLogDate: String?
+    private(set) var documentMode: HelloEditorDocumentMode = .note
     private(set) var currentSessionId = UUID().uuidString
     private var revision = 1
     private var ready = false
@@ -82,12 +84,26 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     private var loadRetryCount = 0
     private var currentHTML = ""
     private var currentHTMLFingerprint = ""
+    private var currentPlainText = ""
 
     var saveHandler: ((_ noteId: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
+    var logSaveHandler: ((_ date: String, _ html: String, _ expectedRevision: Int, _ seq: Int, _ sessionId: String) async -> EditorSaveResult)?
     var onLoaded: ((String) -> Void)?
     var onDraftRestored: ((String) -> Void)?
+    var onChanged: (() -> Void)?
     var onBridgeError: ((String) -> Void)?
     var onRequestImage: (() -> Void)?
+
+    func focus() {
+        webView.window?.makeFirstResponder(webView)
+    }
+
+    func execute(_ command: HelloEditorCommand) {
+        guard ready,
+              let data = try? JSONSerialization.data(withJSONObject: command.rawValue),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.HelloEditor && window.HelloEditor.executeCommand(\(json));", completionHandler: nil)
+    }
 
     init(repository: Repository) {
         self.repository = repository
@@ -133,6 +149,9 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         let noteRevision = revision
         let html = currentHTML
         let fingerprint = currentHTMLFingerprint
+        let plain = currentPlainText
+        let mode = documentMode
+        let logDate = currentLogDate
         let theme = pendingTheme
 
         ready = false
@@ -141,11 +160,29 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         loadRetryCount = 0
         loadStartedAt = DispatchTime.now().uptimeNanoseconds
         OperationLog.shared.record(
-            module: "笔记",
+            module: mode == .log ? "小记" : "笔记",
             action: "编辑器进程恢复",
             error: "WebContent 进程终止",
             detail: "note=\(String(noteId?.prefix(8) ?? "none")) oldSession=\(String(oldSessionId.prefix(8)))"
         )
+
+        if mode == .log, let logDate {
+            let newSessionId = currentSessionId
+            pendingLoad = [
+                "noteId": "log:\(logDate)",
+                "documentKind": HelloEditorDocumentMode.log.rawValue,
+                "toolbarMode": HelloEditorDocumentMode.log.rawValue,
+                "sessionId": newSessionId,
+                "revision": noteRevision,
+                "htmlFingerprint": fingerprint,
+                "html": html,
+                "plain": plain,
+                "theme": theme,
+                "autoSaveInterval": autoSaveInterval,
+            ]
+            loadEditorPage()
+            return
+        }
 
         guard let noteId, !noteId.isEmpty else {
             loadEditorPage()
@@ -201,6 +238,8 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func load(note: NoteDetail, theme: String, snapshot: String? = nil, draft: NoteDraft? = nil) {
+        documentMode = .note
+        currentLogDate = nil
         currentNoteId = note.summary.id
         currentSessionId = UUID().uuidString
         revision = note.summary.revision
@@ -211,8 +250,11 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         let fingerprint = NoteSnapshotStore.fingerprint(note.html)
         currentHTML = note.html
         currentHTMLFingerprint = fingerprint
+        currentPlainText = ""
         var payload: [String: Any] = [
             "noteId": note.summary.id,
+            "documentKind": HelloEditorDocumentMode.note.rawValue,
+            "toolbarMode": HelloEditorDocumentMode.note.rawValue,
             "sessionId": currentSessionId,
             "revision": note.summary.revision,
             "htmlFingerprint": fingerprint,
@@ -234,13 +276,54 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         }
     }
 
+    /// 小记复用同一个 WKWebView 编辑器，但只加载轻量工具栏，不启用图片和 Slate 草稿缓存。
+    func loadLog(date: String, content: String, html: String, revision: Int, theme: String) {
+        documentMode = .log
+        currentLogDate = date
+        currentNoteId = "log:\(date)"
+        currentSessionId = UUID().uuidString
+        self.revision = revision
+        lastSavedSeq = 0
+        loadRetryCount = 0
+        pendingTheme = theme
+        loadStartedAt = DispatchTime.now().uptimeNanoseconds
+        currentPlainText = content
+        // V1.0.33 之前的小记 HTML 来自 AppKit Cocoa HTML Writer，直接交给 wangEditor
+        // 会把 CSS 规则当作正文显示。保留纯文本内容，交给同一编辑器重新生成安全 HTML。
+        let isLegacyCocoaHTML = html.localizedCaseInsensitiveContains("Cocoa HTML Writer")
+            || html.localizedCaseInsensitiveContains("<!DOCTYPE html")
+        let sourceHTML = html.isEmpty || isLegacyCocoaHTML ? "" : html
+        currentHTML = sourceHTML
+        currentHTMLFingerprint = NoteSnapshotStore.fingerprint(sourceHTML)
+        let payload: [String: Any] = [
+            "noteId": currentNoteId as Any,
+            "documentKind": HelloEditorDocumentMode.log.rawValue,
+            "toolbarMode": HelloEditorDocumentMode.log.rawValue,
+            "sessionId": currentSessionId,
+            "revision": revision,
+            "htmlFingerprint": currentHTMLFingerprint,
+            "html": sourceHTML,
+            "plain": content,
+            "theme": theme,
+            "autoSaveInterval": autoSaveInterval,
+        ]
+        if ready {
+            applyLoad(payload)
+        } else {
+            pendingLoad = payload
+        }
+    }
+
     func unload() {
+        documentMode = .note
+        currentLogDate = nil
         currentNoteId = nil
         currentSessionId = UUID().uuidString
         pendingLoad = nil
         loadStartedAt = 0
         currentHTML = ""
         currentHTMLFingerprint = ""
+        currentPlainText = ""
     }
 
     /// 清除网页进程内的 Slate 快照。恢复备份后必须执行，避免同 ID/同 revision 的旧缓存覆盖新正文。
@@ -268,10 +351,11 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                       let sessionId = payload["sessionId"] as? String,
                       self.currentNoteId == noteId,
                       self.currentSessionId == sessionId else { return }
+                let moduleName = (payload["documentKind"] as? String) == HelloEditorDocumentMode.log.rawValue ? "小记" : "笔记"
                 if self.loadRetryCount < 1 {
                     self.loadRetryCount += 1
                     OperationLog.shared.record(
-                        module: "笔记",
+                        module: moduleName,
                         action: "编辑器加载重试",
                         error: error.localizedDescription,
                         detail: "note=\(String(noteId.prefix(8)))"
@@ -284,8 +368,8 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                         self.applyLoad(payload)
                     }
                 } else {
-                    OperationLog.shared.record(module: "笔记", action: "编辑器加载", error: error.localizedDescription)
-                    self.onBridgeError?("加载笔记内容失败：\(error.localizedDescription)")
+                    OperationLog.shared.record(module: moduleName, action: "编辑器加载", error: error.localizedDescription)
+                    self.onBridgeError?("加载\(moduleName)内容失败：\(error.localizedDescription)")
                 }
             }
         }
@@ -340,7 +424,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func insertImage(data: Data, mime: String, name: String) async throws {
-        guard let noteId = currentNoteId else { throw HelloError("当前没有打开笔记") }
+        guard documentMode == .note, let noteId = currentNoteId else { throw HelloError("当前没有打开笔记") }
         let assetId = try await repository.saveNoteAsset(noteId: noteId, data: data, mime: mime, name: name)
         let args = "\(jsonString(assetId)), \(jsonString(name))"
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -359,6 +443,15 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             return nil
         }
         return snapshot.html
+    }
+
+    func plainText() async -> String {
+        guard ready, currentNoteId != nil else { return currentPlainText }
+        let script = "window.HelloEditor && typeof window.HelloEditor.getPlainText === 'function' ? window.HelloEditor.getPlainText() : '';"
+        let result = await callAsyncJavaScriptWithTimeout(script, arguments: [:], action: "plainText", timeout: 2)
+        guard case .success(let value) = result, let text = value as? String else { return currentPlainText }
+        currentPlainText = text
+        return text
     }
 
     func find(query: String, direction: Int = 1, restart: Bool = false) async -> FindReplaceResult {
@@ -403,7 +496,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
               let data = raw.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             if case .failure(let error) = result {
-                OperationLog.shared.record(module: "笔记", action: "编辑器查找替换", error: error.localizedDescription)
+                OperationLog.shared.record(module: documentMode == .log ? "小记" : "笔记", action: "编辑器查找替换", error: error.localizedDescription)
             }
             return .empty
         }
@@ -594,16 +687,26 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             )
             return result
         }
-        guard let saveHandler else {
-            return EditorSaveResult(ok: false, revision: nil, error: "保存服务未就绪", isConflict: false)
+        let result: EditorSaveResult
+        if documentMode == .log {
+            guard let logDate = currentLogDate, let logSaveHandler else {
+                return EditorSaveResult(ok: false, revision: nil, error: "小记保存服务未就绪", isConflict: false)
+            }
+            result = await logSaveHandler(logDate, html, revision, seq, sessionId)
+        } else {
+            guard let saveHandler else {
+                return EditorSaveResult(ok: false, revision: nil, error: "保存服务未就绪", isConflict: false)
+            }
+            result = await saveHandler(noteId, html, revision, seq, sessionId)
         }
-        let result = await saveHandler(noteId, html, revision, seq, sessionId)
         if result.ok {
             lastSavedSeq = max(lastSavedSeq, seq)
             if let newRevision = result.revision, noteId == currentNoteId, sessionId == currentSessionId {
                 revision = newRevision
             }
-            Task { await NoteDraftStore.shared.remove(noteId: noteId, throughSeq: seq) }
+            if documentMode == .note {
+                Task { await NoteDraftStore.shared.remove(noteId: noteId, throughSeq: seq) }
+            }
         }
         sendAck(
             noteId: noteId,
@@ -629,7 +732,10 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func saveImageData(noteId: String, sessionId: String, mime: String, name: String, base64: String) async {
-        guard noteId == currentNoteId, sessionId == currentSessionId, let data = Data(base64Encoded: base64) else { return }
+        guard documentMode == .note,
+              noteId == currentNoteId,
+              sessionId == currentSessionId,
+              let data = Data(base64Encoded: base64) else { return }
         do {
             let assetId = try await repository.saveNoteAsset(noteId: noteId, data: data, mime: mime, name: name)
             let args = "\(jsonString(assetId)), \(jsonString(name))"
@@ -649,6 +755,10 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
         switch type {
         case "ready":
             markReadyIfNeeded()
+        case "changed":
+            guard body["noteId"] as? String == currentNoteId,
+                  body["sessionId"] as? String == currentSessionId else { return }
+            onChanged?()
         case "loaded":
             let noteId = body["noteId"] as? String ?? ""
             if loadStartedAt > 0 {
@@ -686,10 +796,12 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
             guard noteId == currentNoteId,
                   sessionId == currentSessionId,
                   snapshotRevision == revision else { return }
+            currentHTML = html
             Task { [weak self] in
                 _ = await self?.saveSnapshot(noteId: noteId, sessionId: sessionId, seq: seq, html: html)
             }
         case "draftSnapshot":
+            guard documentMode == .note else { return }
             guard let noteId = body["noteId"] as? String,
                   let sessionId = body["sessionId"] as? String,
                   let fingerprint = body["fingerprint"] as? String,
@@ -716,6 +828,7 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                 )
             }
         case "snapshotCache":
+            guard documentMode == .note else { return }
             guard let noteId = body["noteId"] as? String, !noteId.isEmpty,
                   let revision = (body["revision"] as? NSNumber)?.intValue,
                   let fingerprint = body["fingerprint"] as? String, !fingerprint.isEmpty,
@@ -740,12 +853,14 @@ final class EditorController: NSObject, ObservableObject, WKNavigationDelegate, 
                 "autoSaveInterval": autoSaveInterval,
             ])
         case "pasteImage":
+            guard documentMode == .note else { return }
             guard let noteId = body["noteId"] as? String, let sessionId = body["sessionId"] as? String,
                   let mime = body["mime"] as? String, let name = body["name"] as? String, let base64 = body["base64"] as? String else { return }
             Task { [weak self] in
                 await self?.saveImageData(noteId: noteId, sessionId: sessionId, mime: mime, name: name, base64: base64)
             }
         case "requestImage":
+            guard documentMode == .note else { return }
             guard body["noteId"] as? String == currentNoteId,
                   body["sessionId"] as? String == currentSessionId else { return }
             onRequestImage?()

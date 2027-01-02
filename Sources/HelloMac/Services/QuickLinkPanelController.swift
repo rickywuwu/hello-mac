@@ -159,7 +159,7 @@ final class QuickLinkPanelModel: ObservableObject {
                         id: "log-\(log.date)",
                         kind: .log,
                         title: DateHelper.displayDate(log.date),
-                        subtitle: snippet.isEmpty ? "工作小记" : String(snippet.prefix(48)),
+                        subtitle: snippet.isEmpty ? "小记" : String(snippet.prefix(48)),
                         symbol: "text.book.closed",
                         action: .openLog(log.date)
                     )
@@ -189,7 +189,7 @@ final class QuickLinkPanelModel: ObservableObject {
                         id: "note-\(note.id)",
                         kind: .note,
                         title: note.displayTitle,
-                        subtitle: note.summary.isEmpty ? "工作笔记" : note.summary,
+                        subtitle: note.summary.isEmpty ? "笔记" : note.summary,
                         symbol: "note.text",
                         action: .openNote(note.id)
                     )
@@ -311,7 +311,7 @@ struct QuickLinkPanelView: View {
                     }
                     .buttonStyle(.plain).helloPointer()
                 }
-                Text("快速打开")
+                Text("网页快开")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(helloAccent)
                     .padding(.horizontal, 7)
@@ -328,7 +328,7 @@ struct QuickLinkPanelView: View {
                     Text(model.query.isEmpty ? "没有已启用的网页快开" : "没有找到匹配结果")
                         .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(helloText)
-                    Text(model.query.isEmpty ? "在「快速打开」页面添加并启用网站。" : "试试搜索小记、待办、笔记或网站名称。")
+                    Text(model.query.isEmpty ? "在「网页快开」页面添加并启用网站。" : "试试搜索小记、待办、笔记或网站名称。")
                         .font(.system(size: 12))
                         .foregroundStyle(helloSecondary)
                 }
@@ -541,7 +541,7 @@ final class QuickLinkPanelController: NSObject, NSWindowDelegate {
         panel = QuickLinkPanel(contentRect: rect, styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         model.appModel = appModel
-        panel.title = "快速打开"
+        panel.title = "网页快开"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = true

@@ -15,21 +15,26 @@ private enum LogGroupingMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// 日志编辑器的桥接状态只承载 UI 反馈，不复制正文，避免 SwiftUI 每次输入都重建大视图。
+@MainActor
+private final class LogEditorStatus: ObservableObject {
+    @Published var changeToken = 0
+    @Published var lastSavedRecord: LogRecord?
+    @Published var lastError: String?
+    @Published var conflictRevision: Int?
+}
+
 struct LogsView: View {
     @EnvironmentObject var model: AppModel
     @State private var plainContent = ""
-    @State private var editorInitialHTML = ""
-    @State private var editorInitialPlain = ""
-    @State private var editorLoadToken = 0
-    @State private var richController = LogRichTextController()
-    @State private var flushBox = LogSaveFlushBox()
+    @State private var editorController: EditorController?
+    @StateObject private var editorStatus = LogEditorStatus()
     @State private var statsBox = LogStatsRefreshBox()
     @State private var revision = 0
     @State private var loadedDate = ""
     @State private var isLoading = false
     @State private var saveStatus = "写下后自动保存"
-    @State private var saveState = "idle"
-    @State private var saveTask: Task<Void, Never>?
+    @State private var saveState = HelloEditorSaveState.idle
     @State private var typingStatusTask: Task<Void, Never>?
     @State private var saveHovering = false
     @State private var pickerDate = Date()
@@ -37,7 +42,6 @@ struct LogsView: View {
     @State private var showAddTodo = false
     @State private var conflictRevision: Int?
     @State private var highlightedLogDate: String?
-    @State private var editorFocused = false
     @FocusState private var searchFocused: Bool
     @State private var logSearchText = ""
     @State private var groupingMode: LogGroupingMode = .month
@@ -67,10 +71,11 @@ struct LogsView: View {
             syncLogHighlight()
         }
         .onAppear {
+            prepareEditorIfNeeded()
             syncLogHighlight()
-            flushBox.model = model
-            flushBox.controller = richController
-            model.flushActiveEditor = { [flushBox] in await flushBox.flush() }
+            if let editor = editorController {
+                model.flushActiveEditor = { [weak editor] in await editor?.flush() ?? true }
+            }
             if ProcessInfo.processInfo.environment["HELLO_OPEN_ADD_TODO"] == "1" {
                 showAddTodo = true
             }
@@ -84,7 +89,6 @@ struct LogsView: View {
         }
         .onDisappear {
             model.flushActiveEditor = nil
-            saveTask?.cancel()
             typingStatusTask?.cancel()
             statsBox.task?.cancel()
             statsBox.task = nil
@@ -106,6 +110,34 @@ struct LogsView: View {
         }
         .onChange(of: logFindQuery) { _ in
             findLogMatch(direction: 1)
+        }
+        .onChange(of: editorStatus.changeToken) { _ in
+            guard !isLoading else { return }
+            markDirty()
+        }
+        .onChange(of: editorStatus.lastSavedRecord) { record in
+            guard let record, record.date == loadedDate else { return }
+            revision = record.revision
+            saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(record.updatedAt) ?? Date()))"
+            saveState = .saved
+        }
+        .onChange(of: editorStatus.lastError) { error in
+            guard let error, !error.isEmpty else { return }
+            saveStatus = "保存失败"
+            saveState = .error
+            model.showToast(error)
+        }
+        .onChange(of: editorStatus.conflictRevision) { value in
+            guard let value else { return }
+            conflictRevision = value
+            saveStatus = "内容已更新"
+            saveState = .error
+        }
+        .onChange(of: model.themeMode) { _ in
+            editorController?.setTheme(model.effectiveIsDark ? "dark" : "light")
+        }
+        .onChange(of: model.autoSaveInterval) { value in
+            editorController?.setAutoSaveInterval(value)
         }
         .onChange(of: groupingMode) { _ in
             expandedLogGroups.removeAll()
@@ -471,7 +503,7 @@ struct LogsView: View {
 
                 Text(saveStatus)
                     .font(.system(size: 12.5))
-                    .foregroundStyle(saveState == "error" ? .red : helloSecondary)
+                    .foregroundStyle(saveState == .error ? .red : helloSecondary)
                     .lineLimit(1)
 
                 Button {
@@ -525,33 +557,22 @@ struct LogsView: View {
                 .id(findBarGeneration)
             }
 
-            formatToolbar
-
             Divider()
 
             ZStack(alignment: .topLeading) {
-                LogRichTextEditor(
-                    initialHTML: editorInitialHTML,
-                    initialPlain: editorInitialPlain,
-                    loadToken: editorLoadToken,
-                    isEditable: !isLoading,
-                    controller: richController,
-                    onTextChange: {
-                        guard !isLoading else { return }
-                        flushBox.editSeq += 1
-                        markDirty()
-                    },
-                    onFocusChange: { focused in
-                        editorFocused = focused
-                    }
-                )
-                if plainContent.isEmpty && !isLoading && !editorFocused {
-                    Text("写下今天的工作、进展与想法…")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 33)
-                        .padding(.vertical, 22)
-                        .allowsHitTesting(false)
+                if let editor = editorController {
+                    EditorWebView(controller: editor)
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(10)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(16)
                 }
             }
             .background(helloSurface)
@@ -569,95 +590,63 @@ struct LogsView: View {
         .background(helloSurface)
     }
 
-    private var formatToolbar: some View {
-        HStack(spacing: 3) {
-            formatButton(icon: "bold", help: "加粗（⌘B）") { richController.toggleBold() }
-            formatButton(icon: "italic", help: "倾斜（⌘I）") { richController.toggleItalic() }
-            formatButton(icon: "underline", help: "下划线（⌘U）") { richController.toggleUnderline() }
-            formatButton(icon: "strikethrough", help: "删除线（⌘⇧X）") { richController.toggleStrikethrough() }
-            formatButton(icon: "chevron.left.forwardslash.chevron.right", help: "行内代码") { richController.toggleInlineCode() }
-            Divider().frame(height: 16).padding(.horizontal, 3)
-            formatButton(icon: "text.alignleft", help: "左对齐") { richController.setAlignment(.left) }
-            formatButton(icon: "text.aligncenter", help: "居中") { richController.setAlignment(.center) }
-            formatButton(icon: "text.alignright", help: "右对齐") { richController.setAlignment(.right) }
-            Divider().frame(height: 16).padding(.horizontal, 3)
-            formatButton(icon: "list.bullet", help: "项目列表") { richController.toggleBulletList() }
-            formatButton(icon: "list.number", help: "编号列表") { richController.toggleNumberedList() }
-            formatButton(icon: "checklist", help: "待办列表") { richController.toggleTaskList() }
-            formatButton(icon: "text.quote", help: "引用") { richController.toggleQuote() }
-            formatButton(icon: "minus", help: "分割线") { richController.insertDivider() }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 4)
-        .background(helloSurface)
-    }
-
-    private func formatButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            richController.focus()
-        } label: {
-            Image(systemName: icon)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(helloSecondary)
-                .frame(width: 30, height: 30)
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-        .buttonStyle(.plain).helloPointer()
-        .help(help)
-        .disabled(isLoading)
-    }
-
     private func markDirty() {
-        flushBox.isDirty = true
         typingStatusTask?.cancel()
-        if saveState != "typing" {
+        if saveState != .typing {
             saveStatus = "正在输入…"
-            saveState = "typing"
+            saveState = .typing
         }
-        let editSeq = flushBox.editSeq
         typingStatusTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 700_000_000)
-            guard !Task.isCancelled,
-                  flushBox.editSeq == editSeq,
-                  flushBox.isDirty else { return }
+            guard !Task.isCancelled else { return }
             saveStatus = "等待自动保存"
-            saveState = "waiting"
+            saveState = .waiting
             typingStatusTask = nil
         }
-        scheduleAutoSave()
         scheduleStatsRefresh()
     }
 
     private func findLogMatch(direction: Int) {
-        let restart = lastLogFindQuery != logFindQuery
-        logFindResult = richController.find(query: logFindQuery, direction: direction, restart: restart)
-        lastLogFindQuery = logFindQuery
+        let query = logFindQuery
+        let restart = lastLogFindQuery != query
+        Task { @MainActor in
+            guard let editor = editorController else { return }
+            let result = await editor.find(query: query, direction: direction, restart: restart)
+            guard query == logFindQuery else { return }
+            logFindResult = result
+            lastLogFindQuery = query
+        }
     }
 
     private func replaceLogCurrent() {
-        guard !logFindQuery.isEmpty, richController.replaceCurrent(query: logFindQuery, replacement: logReplacement) else {
+        let query = logFindQuery
+        guard !query.isEmpty, let editor = editorController else {
             findLogMatch(direction: 1)
             return
         }
-        markDirty()
-        logFindResult = richController.find(query: logFindQuery, direction: 1, restart: false)
-        lastLogFindQuery = logFindQuery
-        model.showToast("已替换 1 处，可用 ⌘Z 撤销")
+        Task { @MainActor in
+            let result = await editor.replaceCurrent(query: query, replacement: logReplacement)
+            guard query == logFindQuery else { return }
+            logFindResult = result
+            lastLogFindQuery = query
+            if result.replaced > 0 {
+                model.showToast("已替换 1 处，可用 ⌘Z 撤销")
+            }
+        }
     }
 
     private func replaceAllLogMatches() {
-        let replaced = richController.replaceAll(query: logFindQuery, replacement: logReplacement)
-        guard replaced > 0 else {
-            findLogMatch(direction: 1)
-            return
+        let query = logFindQuery
+        guard !query.isEmpty, let editor = editorController else { return }
+        Task { @MainActor in
+            let result = await editor.replaceAll(query: query, replacement: logReplacement)
+            guard query == logFindQuery else { return }
+            logFindResult = result
+            lastLogFindQuery = query
+            if result.replaced > 0 {
+                model.showToast("已替换 \(result.replaced) 处，可用 ⌘Z 撤销")
+            }
         }
-        markDirty()
-        let next = richController.find(query: logFindQuery, direction: 1, restart: true)
-        logFindResult = FindReplaceResult(index: next.index, count: next.count, replaced: replaced)
-        lastLogFindQuery = logFindQuery
-        model.showToast("已替换 \(replaced) 处，可用 ⌘Z 撤销")
     }
 
     /// 字数统计与占位状态按节流刷新，避免每次按键都触发整个日志页重新计算
@@ -666,18 +655,10 @@ struct LogsView: View {
         statsBox.task = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            plainContent = richController.textView?.string ?? ""
+            if let editor = editorController {
+                plainContent = await editor.plainText()
+            }
             statsBox.task = nil
-        }
-    }
-
-    private func scheduleAutoSave() {
-        saveTask?.cancel()
-        let interval = max(1, model.autoSaveInterval)
-        saveTask = Task {
-            try? await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            _ = await saveCurrent(force: false)
         }
     }
 
@@ -687,7 +668,6 @@ struct LogsView: View {
     }
 
     private func load(date: String) async {
-        saveTask?.cancel()
         typingStatusTask?.cancel()
         typingStatusTask = nil
         statsBox.task?.cancel()
@@ -698,27 +678,27 @@ struct LogsView: View {
             let record = try await model.repository.log(date: date)
             let plain = record?.content ?? ""
             plainContent = plain
-            editorInitialPlain = plain
-            editorInitialHTML = record?.html ?? ""
-            editorLoadToken += 1
-            flushBox.editSeq = 0
             revision = record?.revision ?? 0
-            flushBox.model = model
-            flushBox.controller = richController
-            flushBox.date = date
-            flushBox.revision = revision
-            flushBox.isDirty = false
+            prepareEditorIfNeeded()
+            editorController?.setAutoSaveInterval(model.autoSaveInterval)
+            editorController?.loadLog(
+                date: date,
+                content: plain,
+                html: record?.html ?? "",
+                revision: revision,
+                theme: model.effectiveIsDark ? "dark" : "light"
+            )
             if let record {
                 saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(record.updatedAt) ?? Date()))"
-                saveState = "saved"
+                saveState = .saved
             } else {
                 saveStatus = autoSaveHint
-                saveState = "idle"
+                saveState = .idle
             }
         } catch {
             OperationLog.shared.record(module: "日志", action: "读取日志", error: error.localizedDescription)
             saveStatus = "读取失败"
-            saveState = "error"
+            saveState = .error
         }
         isLoading = false
     }
@@ -727,42 +707,56 @@ struct LogsView: View {
     private func saveCurrent(force: Bool) async -> Bool {
         let date = loadedDate.isEmpty ? selectedDate : loadedDate
         guard date == selectedDate || force else { return true }
+        guard let editor = editorController else { return true }
         typingStatusTask?.cancel()
         typingStatusTask = nil
-        let snapshot = richController.snapshot()
-        let seqAtStart = flushBox.editSeq
         saveStatus = "正在保存…"
-        saveState = "saving"
-        do {
-            let saved = try await model.saveLog(
-                date: date,
-                content: snapshot.plain,
-                html: snapshot.html,
-                expectedRevision: revision
-            )
-            revision = saved.revision
-            flushBox.date = date
-            flushBox.revision = saved.revision
-            if flushBox.editSeq == seqAtStart {
-                plainContent = snapshot.plain
-                flushBox.isDirty = false
-                saveStatus = saved.revision == 0 ? autoSaveHint : "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.updatedAt) ?? Date()))"
-                saveState = saved.revision == 0 ? "idle" : "saved"
-            }
-            return true
-        } catch let conflict as SaveConflictError {
-            OperationLog.shared.record(module: "日志", action: "保存日志", error: "内容冲突", detail: "date=\(date)")
-            saveStatus = "内容已更新"
-            saveState = "error"
-            conflictRevision = conflict.currentRevision
-            return false
-        } catch {
-            OperationLog.shared.record(module: "日志", action: "保存日志", error: error.localizedDescription, detail: "date=\(date)")
+        saveState = .saving
+        let ok = await editor.flush()
+        if !ok {
             saveStatus = "保存失败"
-            saveState = "error"
-            model.showToast("保存失败：\(error.localizedDescription)")
-            return false
+            saveState = .error
         }
+        return ok
+    }
+
+    private func prepareEditorIfNeeded() {
+        guard editorController == nil else { return }
+        editorController = makeLogEditor()
+    }
+
+    private func makeLogEditor() -> EditorController {
+        let controller = EditorController(repository: model.repository)
+        let appModel = model
+        let status = editorStatus
+        controller.setAutoSaveInterval(model.autoSaveInterval)
+        controller.logSaveHandler = { date, html, expectedRevision, _, _ in
+            let plain = TextUtilities.stripHTML(html)
+            do {
+                let saved = try await appModel.saveLog(
+                    date: date,
+                    content: plain,
+                    html: html,
+                    expectedRevision: expectedRevision
+                )
+                status.lastSavedRecord = saved
+                return EditorSaveResult(ok: true, revision: saved.revision, error: nil, isConflict: false)
+            } catch let conflict as SaveConflictError {
+                status.conflictRevision = conflict.currentRevision
+                status.lastError = "内容已在其他窗口更新"
+                return EditorSaveResult(ok: false, revision: nil, error: "内容已更新", isConflict: true)
+            } catch {
+                status.lastError = "保存失败：\(error.localizedDescription)"
+                return EditorSaveResult(ok: false, revision: nil, error: error.localizedDescription, isConflict: false)
+            }
+        }
+        controller.onChanged = {
+            status.changeToken += 1
+        }
+        controller.onBridgeError = { message in
+            status.lastError = message
+        }
+        return controller
     }
 
     private func setPickerDate(offsetDays: Int) {

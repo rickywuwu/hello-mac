@@ -19,7 +19,7 @@ final class NotesViewModel: ObservableObject {
     @Published var selectedFolderId: String? = nil
     @Published var selectedTagIds: Set<String> = []
     @Published var saveStatus = "自动保存"
-    @Published var saveState = "idle"
+    @Published var saveState = HelloEditorSaveState.idle
     @Published var loadingNotes = false
     @Published var loadingNote = false
     @Published var conflictMessage: String?
@@ -46,11 +46,11 @@ final class NotesViewModel: ObservableObject {
         }
         editor.onLoaded = { [weak self] _ in
             self?.saveStatus = "已打开"
-            self?.saveState = "saved"
+            self?.saveState = .saved
         }
         editor.onDraftRestored = { [weak self] _ in
             self?.saveStatus = "已恢复未保存草稿"
-            self?.saveState = "saving"
+            self?.saveState = .saving
         }
         editor.onBridgeError = { [weak self] message in
             self?.errorMessage = message
@@ -302,7 +302,7 @@ final class NotesViewModel: ObservableObject {
             selectedTagIds = Set(detail.summary.tags.map(\.id))
             conflictMessage = nil
             saveStatus = "已打开"
-            saveState = "saved"
+            saveState = .saved
             let durationMs = Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000)
             OperationLog.shared.recordIfNeeded(
                 module: "笔记",
@@ -360,7 +360,7 @@ final class NotesViewModel: ObservableObject {
             selectedTagIds = Set(detail.summary.tags.map(\.id))
             conflictMessage = nil
             saveStatus = "已打开"
-            saveState = "saved"
+            saveState = .saved
             editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: restore.snapshot, draft: restore.draft)
         } catch {
             guard generation == selectionGeneration else { return }
@@ -435,7 +435,7 @@ final class NotesViewModel: ObservableObject {
         guard changed else { return }
         let started = DispatchTime.now().uptimeNanoseconds
         do {
-            saveState = "saving"
+            saveState = .saving
             saveStatus = "正在保存…"
             let saved = try await model.saveNote(
                 id: current.summary.id,
@@ -447,18 +447,18 @@ final class NotesViewModel: ObservableObject {
             )
             selectedNote = saved
             storeDetail(saved)
-            saveState = "saved"
+            saveState = .saved
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
             updateSummary(saved.summary)
             OperationLog.shared.recordIfNeeded(module: "笔记", action: "保存标题与标签", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), detail: "note=\(String(current.summary.id.prefix(8)))", thresholdMs: 250)
         } catch is SaveConflictError {
             OperationLog.shared.record(module: "笔记", action: "保存标题与标签", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: "内容冲突", detail: "note=\(String(current.summary.id.prefix(8)))")
-            saveState = "error"
+            saveState = .error
             saveStatus = "内容已更新"
             conflictMessage = "笔记已在其他窗口更新。"
         } catch {
             OperationLog.shared.record(module: "笔记", action: "保存标题与标签", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription, detail: "note=\(String(current.summary.id.prefix(8)))")
-            saveState = "error"
+            saveState = .error
             saveStatus = "保存失败"
             errorMessage = error.localizedDescription
         }
@@ -486,7 +486,7 @@ final class NotesViewModel: ObservableObject {
             return EditorSaveResult(ok: false, revision: nil, error: "笔记已切换", isConflict: false)
         }
         let started = DispatchTime.now().uptimeNanoseconds
-        saveState = "saving"
+        saveState = .saving
         saveStatus = "正在保存…"
         do {
             let saved = try await model.saveNote(
@@ -500,19 +500,19 @@ final class NotesViewModel: ObservableObject {
             selectedNote = saved
             storeDetail(saved)
             updateSummary(saved.summary)
-            saveState = "saved"
+            saveState = .saved
             saveStatus = "已保存 \(DateHelper.timeOfDay(from: DateHelper.dateFromISO(saved.summary.updatedAt) ?? Date()))"
             OperationLog.shared.recordIfNeeded(module: "笔记", action: "保存正文", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), detail: "note=\(String(noteId.prefix(8)))", thresholdMs: 300)
             return EditorSaveResult(ok: true, revision: saved.summary.revision, error: nil, isConflict: false)
         } catch is SaveConflictError {
             OperationLog.shared.record(module: "笔记", action: "保存正文", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: "内容冲突", detail: "note=\(String(noteId.prefix(8)))")
-            saveState = "error"
+            saveState = .error
             saveStatus = "内容已更新"
             conflictMessage = "笔记已在其他窗口更新，草稿仍保留在编辑器中。"
             return EditorSaveResult(ok: false, revision: nil, error: "内容已更新", isConflict: true)
         } catch {
             OperationLog.shared.record(module: "笔记", action: "保存正文", durationMs: Int((DispatchTime.now().uptimeNanoseconds - started) / 1_000_000), error: error.localizedDescription, detail: "note=\(String(noteId.prefix(8)))")
-            saveState = "error"
+            saveState = .error
             saveStatus = "保存失败"
             errorMessage = error.localizedDescription
             return EditorSaveResult(ok: false, revision: nil, error: error.localizedDescription, isConflict: false)
@@ -550,7 +550,7 @@ final class NotesViewModel: ObservableObject {
             selectedTagIds = Set(detail.summary.tags.map(\.id))
             editor.load(note: detail, theme: model.effectiveIsDark ? "dark" : "light", snapshot: restore.snapshot, draft: restore.draft)
             saveStatus = "已重新载入"
-            saveState = "saved"
+            saveState = .saved
         }
     }
 

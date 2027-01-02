@@ -788,7 +788,7 @@ struct QuickLinkEditorSheet: View {
                     Text("设为通用搜索")
                         .font(.system(size: 13))
                         .foregroundStyle(helloText)
-                    Text("在快速打开中输入任意内容即可匹配")
+                    Text("在网页快开中输入任意内容即可匹配")
                         .font(.system(size: 11.5))
                         .foregroundStyle(helloSecondary)
                         .fixedSize(horizontal: false, vertical: true)
